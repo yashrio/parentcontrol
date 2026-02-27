@@ -1,0 +1,75 @@
+using System.Text.Json.Serialization;
+
+namespace parentcontrol.Models;
+
+/// <summary>
+/// 超时动作类型
+/// </summary>
+public enum TimeLimitAction
+{
+    /// <summary>
+    /// 锁定屏幕
+    /// </summary>
+    LockScreen,
+    
+    /// <summary>
+    /// 关机
+    /// </summary>
+    Shutdown
+}
+
+/// <summary>
+/// 应用程序设置
+/// </summary>
+public class AppSettings
+{
+    /// <summary>
+    /// 管理员密码（SHA256哈希）
+    /// </summary>
+    public string PasswordHash { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 每天最大使用时长（分钟）
+    /// </summary>
+    public int MaxDailyMinutes { get; set; } = 120;
+
+    /// <summary>
+    /// 是否启用每日时长限制
+    /// </summary>
+    public bool EnableDailyLimit { get; set; } = true;
+
+    /// <summary>
+    /// 允许使用的时间段列表
+    /// </summary>
+    public List<TimeSlot> AllowedTimeSlots { get; set; } = new();
+
+    /// <summary>
+    /// 是否启用时间段限制
+    /// </summary>
+    public bool EnableTimeSlotLimit { get; set; } = false;
+
+    /// <summary>
+    /// 禁用的程序列表
+    /// </summary>
+    public List<BlockedApp> BlockedApps { get; set; } = new();
+
+    /// <summary>
+    /// 是否启用程序限制
+    /// </summary>
+    public bool EnableAppBlocking { get; set; } = true;
+
+    /// <summary>
+    /// 监控间隔（秒）
+    /// </summary>
+    public int MonitorIntervalSeconds { get; set; } = 5;
+
+    /// <summary>
+    /// 超时时的动作
+    /// </summary>
+    public TimeLimitAction ActionOnTimeLimit { get; set; } = TimeLimitAction.LockScreen;
+
+    /// <summary>
+    /// 超时前提醒时间（秒）
+    /// </summary>
+    public int TimeLimitWarningSeconds { get; set; } = 60;
+}

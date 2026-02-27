@@ -1,0 +1,681 @@
+using parentcontrol.Models;
+using parentcontrol.Services;
+
+namespace parentcontrol.Forms;
+
+/// <summary>
+/// 设置主窗体
+/// </summary>
+public class SettingsForm : Form
+{
+    private readonly SettingsService _settingsService;
+    private readonly MonitorService _monitorService;
+
+    // TabControl
+    private TabControl tabControl = null!;
+    private TabPage tabGeneral = null!;
+    private TabPage tabTimeSlots = null!;
+    private TabPage tabBlockedApps = null!;
+
+    // 通用设置控件
+    private NumericUpDown numMaxMinutes = null!;
+    private CheckBox chkEnableDailyLimit = null!;
+    private CheckBox chkEnableTimeSlotLimit = null!;
+    private CheckBox chkEnableAppBlocking = null!;
+    private NumericUpDown numMonitorInterval = null!;
+    private TextBox txtNewPassword = null!;
+    private TextBox txtConfirmPassword = null!;
+    private Button btnChangePassword = null!;
+    private Label lblStatus = null!;
+    private Label lblRemaining = null!;
+    private ComboBox cmbActionOnLimit = null!;
+    private NumericUpDown numWarningSeconds = null!;
+
+    // 时间段控件
+    private CheckedListBox lstDays = null!;
+    private DateTimePicker dtpStartTime = null!;
+    private DateTimePicker dtpEndTime = null!;
+    private TextBox txtSlotDescription = null!;
+    private ListBox lstTimeSlots = null!;
+    private Button btnAddSlot = null!;
+    private Button btnRemoveSlot = null!;
+
+    // 禁用程序控件
+    private TextBox txtAppName = null!;
+    private TextBox txtProcessName = null!;
+    private TextBox txtExePath = null!;
+    private Button btnBrowse = null!;
+    private ListBox lstBlockedApps = null!;
+    private Button btnAddApp = null!;
+    private Button btnRemoveApp = null!;
+    private Button btnSave = null!;
+    private Button btnClose = null!;
+
+    public SettingsForm(SettingsService settingsService, MonitorService monitorService)
+    {
+        _settingsService = settingsService;
+        _monitorService = monitorService;
+
+        SetupForm();
+        InitializeComponents();
+        LoadSettings();
+        SetupEventHandlers();
+    }
+
+    private void SetupForm()
+    {
+        Text = "家长控制设置";
+        Size = new Size(600, 500);
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+    }
+
+    private void InitializeComponents()
+    {
+        // TabControl
+        tabControl = new TabControl
+        {
+            Location = new Point(10, 10),
+            Size = new Size(565, 400)
+        };
+
+        InitializeGeneralTab();
+        InitializeTimeSlotsTab();
+        InitializeBlockedAppsTab();
+
+        tabControl.TabPages.AddRange(new[] { tabGeneral, tabTimeSlots, tabBlockedApps });
+
+        // 底部按钮
+        btnSave = new Button
+        {
+            Text = "保存设置",
+            Location = new Point(380, 420),
+            Size = new Size(85, 28)
+        };
+
+        btnClose = new Button
+        {
+            Text = "关闭",
+            Location = new Point(475, 420),
+            Size = new Size(85, 28)
+        };
+
+        Controls.AddRange(new Control[] { tabControl, btnSave, btnClose });
+    }
+
+    private void InitializeGeneralTab()
+    {
+        tabGeneral = new TabPage("通用设置");
+
+        var lblDailyLimit = new Label
+        {
+            Text = "每日使用时长限制：",
+            Location = new Point(20, 20),
+            Size = new Size(120, 20)
+        };
+
+        chkEnableDailyLimit = new CheckBox
+        {
+            Text = "启用每日时长限制",
+            Location = new Point(20, 45),
+            Size = new Size(200, 20)
+        };
+
+        numMaxMinutes = new NumericUpDown
+        {
+            Location = new Point(230, 43),
+            Size = new Size(80, 25),
+            Minimum = 1,
+            Maximum = 1440,
+            Value = 120
+        };
+
+        var lblMinutes = new Label
+        {
+            Text = "分钟",
+            Location = new Point(315, 45),
+            Size = new Size(50, 20)
+        };
+
+        var lblMonitorInterval = new Label
+        {
+            Text = "监控间隔：",
+            Location = new Point(20, 80),
+            Size = new Size(80, 20)
+        };
+
+        numMonitorInterval = new NumericUpDown
+        {
+            Location = new Point(100, 78),
+            Size = new Size(60, 25),
+            Minimum = 1,
+            Maximum = 60,
+            Value = 5
+        };
+
+        var lblSeconds = new Label
+        {
+            Text = "秒",
+            Location = new Point(165, 80),
+            Size = new Size(30, 20)
+        };
+
+        chkEnableTimeSlotLimit = new CheckBox
+        {
+            Text = "启用时间段限制",
+            Location = new Point(20, 115),
+            Size = new Size(200, 20)
+        };
+
+        chkEnableAppBlocking = new CheckBox
+        {
+            Text = "启用程序阻止",
+            Location = new Point(20, 145),
+            Size = new Size(200, 20)
+        };
+
+        var lblAction = new Label
+        {
+            Text = "超时动作：",
+            Location = new Point(20, 180),
+            Size = new Size(80, 20)
+        };
+
+        cmbActionOnLimit = new ComboBox
+        {
+            Location = new Point(100, 178),
+            Size = new Size(100, 25),
+            DropDownStyle = ComboBoxStyle.DropDownList
+        };
+        cmbActionOnLimit.Items.AddRange(new object[] { "锁定屏幕", "关闭电脑" });
+        cmbActionOnLimit.SelectedIndex = 0;
+
+        var lblWarning = new Label
+        {
+            Text = "提前提醒：",
+            Location = new Point(220, 180),
+            Size = new Size(70, 20)
+        };
+
+        numWarningSeconds = new NumericUpDown
+        {
+            Location = new Point(290, 178),
+            Size = new Size(60, 25),
+            Minimum = 10,
+            Maximum = 300,
+            Value = 60
+        };
+
+        var lblWarningSeconds = new Label
+        {
+            Text = "秒",
+            Location = new Point(355, 180),
+            Size = new Size(30, 20)
+        };
+
+        var lblPassword = new Label
+        {
+            Text = "修改密码：",
+            Location = new Point(20, 215),
+            Size = new Size(80, 20)
+        };
+
+        txtNewPassword = new TextBox
+        {
+            Location = new Point(100, 213),
+            Size = new Size(150, 25),
+            PasswordChar = '●',
+            UseSystemPasswordChar = true
+        };
+
+        var lblConfirm = new Label
+        {
+            Text = "确认密码：",
+            Location = new Point(20, 250),
+            Size = new Size(80, 20)
+        };
+
+        txtConfirmPassword = new TextBox
+        {
+            Location = new Point(100, 248),
+            Size = new Size(150, 25),
+            PasswordChar = '●',
+            UseSystemPasswordChar = true
+        };
+
+        btnChangePassword = new Button
+        {
+            Text = "修改密码",
+            Location = new Point(260, 246),
+            Size = new Size(85, 28)
+        };
+
+        var lblCurrentStatus = new Label
+        {
+            Text = "当前状态：",
+            Location = new Point(20, 300),
+            Size = new Size(80, 20)
+        };
+
+        lblStatus = new Label
+        {
+            Text = "",
+            Location = new Point(100, 300),
+            Size = new Size(400, 20),
+            ForeColor = Color.Green
+        };
+
+        var lblRemainingText = new Label
+        {
+            Text = "剩余时间：",
+            Location = new Point(20, 330),
+            Size = new Size(80, 20)
+        };
+
+        lblRemaining = new Label
+        {
+            Text = "",
+            Location = new Point(100, 330),
+            Size = new Size(200, 20)
+        };
+
+        tabGeneral.Controls.AddRange(new Control[]
+        {
+            lblDailyLimit, chkEnableDailyLimit, numMaxMinutes, lblMinutes,
+            lblMonitorInterval, numMonitorInterval, lblSeconds,
+            chkEnableTimeSlotLimit, chkEnableAppBlocking,
+            lblAction, cmbActionOnLimit, lblWarning, numWarningSeconds, lblWarningSeconds,
+            lblPassword, txtNewPassword, lblConfirm, txtConfirmPassword, btnChangePassword,
+            lblCurrentStatus, lblStatus, lblRemainingText, lblRemaining
+        });
+    }
+
+    private void InitializeTimeSlotsTab()
+    {
+        tabTimeSlots = new TabPage("时间段设置");
+
+        var lblDays = new Label
+        {
+            Text = "适用日期：",
+            Location = new Point(20, 15),
+            Size = new Size(80, 20)
+        };
+
+        lstDays = new CheckedListBox
+        {
+            Location = new Point(100, 15),
+            Size = new Size(150, 100),
+            CheckOnClick = true
+        };
+        lstDays.Items.AddRange(new object[] { "周日", "周一", "周二", "周三", "周四", "周五", "周六" });
+        for (int i = 0; i < lstDays.Items.Count; i++)
+        {
+            lstDays.SetItemChecked(i, true);
+        }
+
+        var lblStart = new Label
+        {
+            Text = "开始时间：",
+            Location = new Point(270, 20),
+            Size = new Size(70, 20)
+        };
+
+        dtpStartTime = new DateTimePicker
+        {
+            Location = new Point(340, 18),
+            Size = new Size(100, 25),
+            Format = DateTimePickerFormat.Custom,
+            CustomFormat = "HH:mm",
+            ShowUpDown = true
+        };
+
+        var lblEnd = new Label
+        {
+            Text = "结束时间：",
+            Location = new Point(270, 55),
+            Size = new Size(70, 20)
+        };
+
+        dtpEndTime = new DateTimePicker
+        {
+            Location = new Point(340, 53),
+            Size = new Size(100, 25),
+            Format = DateTimePickerFormat.Custom,
+            CustomFormat = "HH:mm",
+            ShowUpDown = true
+        };
+
+        var lblDesc = new Label
+        {
+            Text = "描述：",
+            Location = new Point(270, 90),
+            Size = new Size(50, 20)
+        };
+
+        txtSlotDescription = new TextBox
+        {
+            Location = new Point(320, 88),
+            Size = new Size(120, 25)
+        };
+
+        btnAddSlot = new Button
+        {
+            Text = "添加",
+            Location = new Point(460, 50),
+            Size = new Size(70, 28)
+        };
+
+        var lblSlots = new Label
+        {
+            Text = "已配置时间段：",
+            Location = new Point(20, 130),
+            Size = new Size(100, 20)
+        };
+
+        lstTimeSlots = new ListBox
+        {
+            Location = new Point(20, 155),
+            Size = new Size(420, 180)
+        };
+
+        btnRemoveSlot = new Button
+        {
+            Text = "删除选中",
+            Location = new Point(460, 155),
+            Size = new Size(70, 28)
+        };
+
+        tabTimeSlots.Controls.AddRange(new Control[]
+        {
+            lblDays, lstDays, lblStart, dtpStartTime, lblEnd, dtpEndTime,
+            lblDesc, txtSlotDescription, btnAddSlot,
+            lblSlots, lstTimeSlots, btnRemoveSlot
+        });
+    }
+
+    private void InitializeBlockedAppsTab()
+    {
+        tabBlockedApps = new TabPage("禁用程序");
+
+        var lblName = new Label
+        {
+            Text = "程序名称：",
+            Location = new Point(20, 20),
+            Size = new Size(80, 20)
+        };
+
+        txtAppName = new TextBox
+        {
+            Location = new Point(100, 18),
+            Size = new Size(150, 25)
+        };
+
+        var lblProcess = new Label
+        {
+            Text = "进程名：",
+            Location = new Point(20, 55),
+            Size = new Size(80, 20)
+        };
+
+        txtProcessName = new TextBox
+        {
+            Location = new Point(100, 53),
+            Size = new Size(150, 25)
+        };
+
+        var lblExePath = new Label
+        {
+            Text = "可执行路径（可选）：",
+            Location = new Point(20, 90),
+            Size = new Size(130, 20)
+        };
+
+        txtExePath = new TextBox
+        {
+            Location = new Point(150, 88),
+            Size = new Size(250, 25)
+        };
+
+        btnBrowse = new Button
+        {
+            Text = "浏览...",
+            Location = new Point(410, 86),
+            Size = new Size(70, 28)
+        };
+
+        btnAddApp = new Button
+        {
+            Text = "添加",
+            Location = new Point(490, 50),
+            Size = new Size(50, 28)
+        };
+
+        var lblApps = new Label
+        {
+            Text = "已禁用程序：",
+            Location = new Point(20, 130),
+            Size = new Size(100, 20)
+        };
+
+        lstBlockedApps = new ListBox
+        {
+            Location = new Point(20, 155),
+            Size = new Size(420, 200)
+        };
+
+        btnRemoveApp = new Button
+        {
+            Text = "删除选中",
+            Location = new Point(460, 155),
+            Size = new Size(70, 28)
+        };
+
+        tabBlockedApps.Controls.AddRange(new Control[]
+        {
+            lblName, txtAppName, lblProcess, txtProcessName,
+            lblExePath, txtExePath, btnBrowse, btnAddApp,
+            lblApps, lstBlockedApps, btnRemoveApp
+        });
+    }
+
+    private void LoadSettings()
+    {
+        var settings = _settingsService.Settings;
+
+        numMaxMinutes.Value = settings.MaxDailyMinutes;
+        chkEnableDailyLimit.Checked = settings.EnableDailyLimit;
+        chkEnableTimeSlotLimit.Checked = settings.EnableTimeSlotLimit;
+        chkEnableAppBlocking.Checked = settings.EnableAppBlocking;
+        numMonitorInterval.Value = settings.MonitorIntervalSeconds;
+        
+        // 加载超时动作设置
+        cmbActionOnLimit.SelectedIndex = settings.ActionOnTimeLimit == TimeLimitAction.LockScreen ? 0 : 1;
+        numWarningSeconds.Value = settings.TimeLimitWarningSeconds;
+
+        // 加载时间段
+        lstTimeSlots.Items.Clear();
+        foreach (var slot in settings.AllowedTimeSlots)
+        {
+            lstTimeSlots.Items.Add(slot);
+        }
+
+        // 加载禁用程序
+        lstBlockedApps.Items.Clear();
+        foreach (var app in settings.BlockedApps)
+        {
+            lstBlockedApps.Items.Add(app);
+        }
+
+        // 更新状态
+        UpdateStatusDisplay();
+    }
+
+    private void UpdateStatusDisplay()
+    {
+        if (_monitorService.IsLocked)
+        {
+            lblStatus.Text = "已锁定（超出限制或不在允许时间段）";
+            lblStatus.ForeColor = Color.Red;
+        }
+        else
+        {
+            lblStatus.Text = "正常运行中";
+            lblStatus.ForeColor = Color.Green;
+        }
+
+        lblRemaining.Text = _settingsService.GetRemainingTimeText();
+    }
+
+    private void SetupEventHandlers()
+    {
+        btnSave.Click += (s, e) => SaveSettings();
+        btnClose.Click += (s, e) => Close();
+        btnAddSlot.Click += BtnAddSlot_Click;
+        btnRemoveSlot.Click += BtnRemoveSlot_Click;
+        btnAddApp.Click += BtnAddApp_Click;
+        btnRemoveApp.Click += BtnRemoveApp_Click;
+        btnBrowse.Click += BtnBrowse_Click;
+        btnChangePassword.Click += BtnChangePassword_Click;
+    }
+
+    private void BtnAddSlot_Click(object? sender, EventArgs e)
+    {
+        var days = new List<int>();
+        for (int i = 0; i < lstDays.Items.Count; i++)
+        {
+            if (lstDays.GetItemChecked(i))
+            {
+                days.Add(i);
+            }
+        }
+
+        if (days.Count == 0)
+        {
+            MessageBox.Show("请选择至少一天", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var slot = new TimeSlot
+        {
+            StartTime = TimeOnly.FromDateTime(dtpStartTime.Value),
+            EndTime = TimeOnly.FromDateTime(dtpEndTime.Value),
+            DaysOfWeek = days,
+            Description = txtSlotDescription.Text
+        };
+
+        _settingsService.Settings.AllowedTimeSlots.Add(slot);
+        lstTimeSlots.Items.Add(slot);
+        txtSlotDescription.Clear();
+    }
+
+    private void BtnRemoveSlot_Click(object? sender, EventArgs e)
+    {
+        if (lstTimeSlots.SelectedItem is TimeSlot slot)
+        {
+            _settingsService.Settings.AllowedTimeSlots.Remove(slot);
+            lstTimeSlots.Items.Remove(slot);
+        }
+    }
+
+    private void BtnAddApp_Click(object? sender, EventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(txtProcessName.Text))
+        {
+            MessageBox.Show("请输入进程名称", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var app = new BlockedApp
+        {
+            Name = txtAppName.Text.Trim(),
+            ProcessName = txtProcessName.Text.Trim().Replace(".exe", ""),
+            ExecutablePath = txtExePath.Text.Trim(),
+            IsEnabled = true
+        };
+
+        _settingsService.Settings.BlockedApps.Add(app);
+        lstBlockedApps.Items.Add(app);
+
+        txtAppName.Clear();
+        txtProcessName.Clear();
+        txtExePath.Clear();
+    }
+
+    private void BtnRemoveApp_Click(object? sender, EventArgs e)
+    {
+        if (lstBlockedApps.SelectedItem is BlockedApp app)
+        {
+            _settingsService.Settings.BlockedApps.Remove(app);
+            lstBlockedApps.Items.Remove(app);
+        }
+    }
+
+    private void BtnBrowse_Click(object? sender, EventArgs e)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Filter = "可执行文件|*.exe|所有文件|*.*",
+            Title = "选择要阻止的程序"
+        };
+
+        if (dialog.ShowDialog() == DialogResult.OK)
+        {
+            txtExePath.Text = dialog.FileName;
+            if (string.IsNullOrWhiteSpace(txtAppName.Text))
+            {
+                txtAppName.Text = Path.GetFileNameWithoutExtension(dialog.FileName);
+            }
+            if (string.IsNullOrWhiteSpace(txtProcessName.Text))
+            {
+                txtProcessName.Text = Path.GetFileNameWithoutExtension(dialog.FileName);
+            }
+        }
+    }
+
+    private void BtnChangePassword_Click(object? sender, EventArgs e)
+    {
+        var newPassword = txtNewPassword.Text;
+        var confirmPassword = txtConfirmPassword.Text;
+
+        if (string.IsNullOrEmpty(newPassword))
+        {
+            MessageBox.Show("请输入新密码", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (newPassword != confirmPassword)
+        {
+            MessageBox.Show("两次输入的密码不一致", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (newPassword.Length < 4)
+        {
+            MessageBox.Show("密码长度至少为4位", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        _settingsService.SetPassword(newPassword);
+        txtNewPassword.Clear();
+        txtConfirmPassword.Clear();
+        MessageBox.Show("密码修改成功", "成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private void SaveSettings()
+    {
+        _settingsService.Settings.MaxDailyMinutes = (int)numMaxMinutes.Value;
+        _settingsService.Settings.EnableDailyLimit = chkEnableDailyLimit.Checked;
+        _settingsService.Settings.EnableTimeSlotLimit = chkEnableTimeSlotLimit.Checked;
+        _settingsService.Settings.EnableAppBlocking = chkEnableAppBlocking.Checked;
+        _settingsService.Settings.MonitorIntervalSeconds = (int)numMonitorInterval.Value;
+        _settingsService.Settings.ActionOnTimeLimit = cmbActionOnLimit.SelectedIndex == 0 
+            ? TimeLimitAction.LockScreen 
+            : TimeLimitAction.Shutdown;
+        _settingsService.Settings.TimeLimitWarningSeconds = (int)numWarningSeconds.Value;
+
+        _settingsService.SaveSettings();
+        MessageBox.Show("设置已保存", "成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+}

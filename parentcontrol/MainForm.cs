@@ -1,0 +1,277 @@
+using System.Diagnostics;
+using parentcontrol.Forms;
+using parentcontrol.Models;
+using parentcontrol.Services;
+namespace parentcontrol;
+
+/// <summary>
+/// 主窗体 - 负责系统托盘和程序控制
+/// </summary>
+public class MainForm : Form
+{
+    private readonly SettingsService _settingsService;
+    private readonly MonitorService _monitorService;
+    private NotifyIcon? _notifyIcon;
+    private ContextMenuStrip? _contextMenu;
+    private bool _isExitRequested;
+
+    public MainForm(SettingsService settingsService, MonitorService monitorService)
+    {
+        _settingsService = settingsService;
+        _monitorService = monitorService;
+
+        SetupForm();
+        InitializeNotifyIcon();
+        SetupEventHandlers();
+
+        // 启动监控
+        _monitorService.Start();
+        _monitorService.TimeLimitReached += OnTimeLimitReached;
+        _monitorService.OutsideAllowedTime += OnOutsideAllowedTime;
+        _monitorService.AppBlocked += OnAppBlocked;
+        _monitorService.UsageUpdated += OnUsageUpdated;
+        _monitorService.TimeLimitWarning += OnTimeLimitWarning;
+    }
+
+    private void SetupForm()
+    {
+        Text = "家长控制";
+        Size = new Size(1, 1);
+        FormBorderStyle = FormBorderStyle.None;
+        Opacity = 0;
+        ShowInTaskbar = false;
+        WindowState = FormWindowState.Minimized;
+        Load += (s, e) => Hide();
+    }
+
+    private void InitializeNotifyIcon()
+    {
+        _contextMenu = new ContextMenuStrip();
+
+        // 显示状态
+        var statusItem = new ToolStripMenuItem("状态: 运行中");
+        statusItem.Enabled = false;
+        _contextMenu.Items.Add(statusItem);
+
+        // 剩余时间
+        var remainingItem = new ToolStripMenuItem($"剩余: {_settingsService.GetRemainingTimeText()}");
+        remainingItem.Enabled = false;
+        _contextMenu.Items.Add(remainingItem);
+
+        _contextMenu.Items.Add(new ToolStripSeparator());
+
+        // 打开设置（需要密码）
+        var settingsItem = new ToolStripMenuItem("设置...");
+        settingsItem.Click += OnSettingsClick;
+        _contextMenu.Items.Add(settingsItem);
+
+        _contextMenu.Items.Add(new ToolStripSeparator());
+
+        // 退出（需要密码）
+        var exitItem = new ToolStripMenuItem("退出");
+        exitItem.Click += OnExitClick;
+        _contextMenu.Items.Add(exitItem);
+
+        _notifyIcon = new NotifyIcon
+        {
+            Icon = CreateDefaultIcon(),
+            Text = "家长控制",
+            Visible = true,
+            ContextMenuStrip = _contextMenu
+        };
+        _notifyIcon.DoubleClick += OnSettingsClick;
+
+        // 更新托盘图标提示
+        UpdateNotifyIconText();
+    }
+
+    private Icon CreateDefaultIcon()
+    {
+        // 创建一个简单的盾牌图标
+        using var bitmap = new Bitmap(32, 32);
+        using var g = Graphics.FromImage(bitmap);
+        
+        // 绘制盾牌形状
+        g.Clear(Color.Transparent);
+        using var brush = new SolidBrush(Color.RoyalBlue);
+        var points = new Point[]
+        {
+            new(16, 2),
+            new(28, 8),
+            new(28, 18),
+            new(16, 30),
+            new(4, 18),
+            new(4, 8)
+        };
+        g.FillPolygon(brush, points);
+        
+        // 添加白色勾选
+        using var pen = new Pen(Color.White, 3);
+        g.DrawLines(pen, new Point[]
+        {
+            new(10, 15),
+            new(14, 20),
+            new(22, 10)
+        });
+
+        var hIcon = bitmap.GetHicon();
+        return Icon.FromHandle(hIcon);
+    }
+
+    private void SetupEventHandlers()
+    {
+        // 阻止通过 Alt+F4 或任务管理器关闭
+        FormClosing += OnFormClosing;
+    }
+
+    private void OnFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (!_isExitRequested)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+    }
+
+    private void OnSettingsClick(object? sender, EventArgs e)
+    {
+        // 需要输入密码才能打开设置
+        if (PasswordDialog.ShowAndVerify(this, _settingsService.VerifyPassword, "输入密码以访问设置"))
+        {
+            using var settingsForm = new SettingsForm(_settingsService, _monitorService);
+            settingsForm.ShowDialog(this);
+            UpdateNotifyIconText();
+        }
+    }
+
+    private void OnExitClick(object? sender, EventArgs e)
+    {
+        // 需要输入密码才能退出
+        if (PasswordDialog.ShowAndVerify(this, _settingsService.VerifyPassword, "输入密码以退出程序"))
+        {
+            _isExitRequested = true;
+            _monitorService.Stop();
+            _notifyIcon!.Visible = false;
+            _notifyIcon.Dispose();
+            Application.Exit();
+        }
+    }
+
+    private void OnTimeLimitReached(object? sender, TimeLimitEventArgs e)
+    {
+        if (InvokeRequired)
+        {
+            Invoke(() => OnTimeLimitReached(sender, e));
+            return;
+        }
+
+        // 执行超时动作
+        var action = _settingsService.Settings.ActionOnTimeLimit;
+        var actionText = action == TimeLimitAction.LockScreen ? "锁定屏幕" : "关闭电脑";
+        
+        MessageBox.Show(
+            $"今日使用时间已达上限 ({e.MaxMinutes} 分钟)\n即将{actionText}，请明天再使用。",
+            "家长控制",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning);
+
+        SystemActionService.ExecuteAction(action);
+        UpdateNotifyIconText();
+    }
+
+    private void OnOutsideAllowedTime(object? sender, TimeSlotEventArgs e)
+    {
+        ShowLockScreen("当前不在允许使用的时间段内\n电脑已被锁定。");
+        UpdateNotifyIconText();
+    }
+
+    private void OnAppBlocked(object? sender, BlockedAppEventArgs e)
+    {
+        _notifyIcon?.ShowBalloonTip(3000, "程序已被阻止", 
+            $"程序 \"{e.BlockedApp.Name}\" 已被阻止运行", 
+            ToolTipIcon.Warning);
+    }
+
+    private void OnUsageUpdated(object? sender, UsageUpdateEventArgs e)
+    {
+        UpdateNotifyIconText();
+    }
+
+    private void OnTimeLimitWarning(object? sender, TimeLimitWarningEventArgs e)
+    {
+        if (InvokeRequired)
+        {
+            Invoke(() => OnTimeLimitWarning(sender, e));
+            return;
+        }
+
+        // 显示倒计时警告窗体
+        TimeLimitWarningForm.ShowWarning(e.Action, e.RemainingSeconds);
+    }
+
+    private void ShowLockScreen(string message)
+    {
+        // 显示锁屏提示
+        if (InvokeRequired)
+        {
+            Invoke(() => ShowLockScreen(message));
+            return;
+        }
+
+        MessageBox.Show(message, "家长控制", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+        // 锁定屏幕
+        SystemActionService.LockScreen();
+
+        // 1分钟后再次提醒
+        var lockTimer = new System.Windows.Forms.Timer { Interval = 60000 };
+        lockTimer.Tick += (s, e) =>
+        {
+            if (_monitorService.IsLocked)
+            {
+                MessageBox.Show("电脑仍处于锁定状态\n" + message, "家长控制", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                SystemActionService.LockScreen();
+            }
+            else
+            {
+                lockTimer.Stop();
+                lockTimer.Dispose();
+            }
+        };
+        lockTimer.Start();
+    }
+
+    private void UpdateNotifyIconText()
+    {
+        if (_notifyIcon == null || _contextMenu == null)
+        {
+            return;
+        }
+
+        var status = _monitorService.IsLocked ? "已锁定" : "运行中";
+        var remaining = _settingsService.GetRemainingTimeText();
+        
+        _notifyIcon.Text = $"家长控制 - {status}";
+        
+        // 更新菜单项
+        if (_contextMenu.Items.Count > 0)
+        {
+            _contextMenu.Items[0].Text = $"状态: {status}";
+        }
+        if (_contextMenu.Items.Count > 1)
+        {
+            _contextMenu.Items[1].Text = $"剩余: {remaining}";
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _notifyIcon?.Dispose();
+            _contextMenu?.Dispose();
+            _monitorService?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

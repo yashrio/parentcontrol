@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="parentcontrol/parentcontrol.csproj" />
+  <Project Path="SysMonitorPct/SysMonitorPct.csproj" />
+</Solution>
