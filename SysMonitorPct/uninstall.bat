@@ -10,24 +10,18 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-echo Stopping service...
-sc stop "SysMonitorPct" >nul 2>&1
+echo Removing from startup registry...
+reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v "SysMonitorPct" /f >nul 2>&1
 
-:: Wait for service to stop
-timeout /t 3 /nobreak >nul
-
-echo Removing service...
-sc delete "SysMonitorPct"
-
-if %errorlevel% neq 0 (
-    echo Failed to remove service
-    pause
-    exit /b 1
-)
+echo Stopping running instance...
+taskkill /f /im "SysMonitorPct.exe" >nul 2>&1
 
 echo.
 echo ====================================
-echo   Service uninstalled successfully
+echo   Uninstallation completed!
+echo.
+echo   SysMonitorPct has been removed
+echo   from Windows startup.
 echo ====================================
 echo.
 pause
