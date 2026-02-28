@@ -251,7 +251,35 @@ public class MainForm : Form
         var status = _monitorService.IsLocked ? "已锁定" : "运行中";
         var remaining = _settingsService.GetRemainingTimeText();
         
-        _notifyIcon.Text = $"家长控制 - {status}";
+        // 构建托盘提示文本（显示规则摘要）
+        var rules = new List<string>();
+        
+        if (_settingsService.Settings.EnableDailyLimit)
+        {
+            rules.Add($"每日{_settingsService.Settings.MaxDailyMinutes}分钟");
+        }
+        
+        if (_settingsService.Settings.EnableTimeSlotLimit)
+        {
+            var now = DateTime.Now;
+            var currentTime = TimeOnly.FromDateTime(now);
+            rules.Add("时段限制");
+        }
+        
+        if (_settingsService.Settings.EnableAppBlocking)
+        {
+            var count = _settingsService.Settings.BlockedApps.Count(a => a.IsEnabled);
+            if (count > 0)
+            {
+                rules.Add($"禁用{count}个程序");
+            }
+        }
+        
+        var rulesText = rules.Count > 0 ? string.Join(" | ", rules) : "无限制";
+        
+        // 托盘提示（限制127字符）
+        var toolTipText = $"家长控制\n状态: {status}\n剩余: {remaining}\n规则: {rulesText}";
+        _notifyIcon.Text = toolTipText.Length > 127 ? toolTipText.Substring(0, 124) + "..." : toolTipText;
         
         // 更新菜单项
         if (_contextMenu.Items.Count > 0)
@@ -261,6 +289,17 @@ public class MainForm : Form
         if (_contextMenu.Items.Count > 1)
         {
             _contextMenu.Items[1].Text = $"剩余: {remaining}";
+        }
+        
+        // 添加规则显示菜单项（如果还没有）
+        if (_contextMenu.Items.Count > 2 && _contextMenu.Items[2] is ToolStripSeparator)
+        {
+            // 在分隔符前插入规则项
+            var rulesMenuItem = new ToolStripMenuItem($"规则: {rulesText}")
+            {
+                Enabled = false
+            };
+            _contextMenu.Items.Insert(2, rulesMenuItem);
         }
     }
 
