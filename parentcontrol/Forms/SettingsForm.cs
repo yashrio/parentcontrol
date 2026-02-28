@@ -113,7 +113,8 @@ public class SettingsForm : Form
         {
             Text = "每日使用时长限制：",
             Location = new Point(20, 20),
-            Size = new Size(120, 20)
+            Size = new Size(120, 20),
+            AutoSize = true
         };
 
         chkEnableDailyLimit = new CheckBox
@@ -136,14 +137,16 @@ public class SettingsForm : Form
         {
             Text = "分钟",
             Location = new Point(315, 45),
-            Size = new Size(50, 20)
+            Size = new Size(50, 20),
+            AutoSize = true
         };
 
         var lblMonitorInterval = new Label
         {
             Text = "监控间隔：",
             Location = new Point(20, 80),
-            Size = new Size(80, 20)
+            Size = new Size(80, 20),
+            AutoSize = true
         };
 
         numMonitorInterval = new NumericUpDown
@@ -159,7 +162,8 @@ public class SettingsForm : Form
         {
             Text = "秒",
             Location = new Point(165, 80),
-            Size = new Size(30, 20)
+            Size = new Size(30, 20),
+            AutoSize = true
         };
 
         chkEnableTimeSlotLimit = new CheckBox
@@ -180,7 +184,8 @@ public class SettingsForm : Form
         {
             Text = "超时动作：",
             Location = new Point(20, 180),
-            Size = new Size(80, 20)
+            Size = new Size(80, 20),
+            AutoSize = true
         };
 
         cmbActionOnLimit = new ComboBox
@@ -300,7 +305,8 @@ public class SettingsForm : Form
         {
             Text = "适用日期：",
             Location = new Point(20, 15),
-            Size = new Size(80, 20)
+            Size = new Size(80, 20),
+            AutoSize = true
         };
 
         lstDays = new CheckedListBox
@@ -319,12 +325,13 @@ public class SettingsForm : Form
         {
             Text = "开始时间：",
             Location = new Point(270, 20),
-            Size = new Size(70, 20)
+            Size = new Size(80, 20),
+            AutoSize = true
         };
 
         dtpStartTime = new DateTimePicker
         {
-            Location = new Point(340, 18),
+            Location = new Point(360, 18),
             Size = new Size(100, 25),
             Format = DateTimePickerFormat.Custom,
             CustomFormat = "HH:mm",
@@ -335,12 +342,13 @@ public class SettingsForm : Form
         {
             Text = "结束时间：",
             Location = new Point(270, 55),
-            Size = new Size(70, 20)
+            Size = new Size(80, 20),
+            AutoSize = true
         };
 
         dtpEndTime = new DateTimePicker
         {
-            Location = new Point(340, 53),
+            Location = new Point(360, 53),
             Size = new Size(100, 25),
             Format = DateTimePickerFormat.Custom,
             CustomFormat = "HH:mm",
@@ -351,19 +359,20 @@ public class SettingsForm : Form
         {
             Text = "描述：",
             Location = new Point(270, 90),
-            Size = new Size(50, 20)
+            Size = new Size(60, 20),
+            AutoSize = true
         };
 
         txtSlotDescription = new TextBox
         {
-            Location = new Point(320, 88),
-            Size = new Size(120, 25)
+            Location = new Point(340, 88),
+            Size = new Size(140, 25)
         };
 
         btnAddSlot = new Button
         {
             Text = "添加",
-            Location = new Point(460, 50),
+            Location = new Point(490, 50),
             Size = new Size(70, 28)
         };
 
@@ -371,19 +380,20 @@ public class SettingsForm : Form
         {
             Text = "已配置时间段：",
             Location = new Point(20, 130),
-            Size = new Size(100, 20)
+            Size = new Size(100, 20),
+            AutoSize = true
         };
 
         lstTimeSlots = new ListBox
         {
             Location = new Point(20, 155),
-            Size = new Size(420, 180)
+            Size = new Size(450, 180)
         };
 
         btnRemoveSlot = new Button
         {
             Text = "删除选中",
-            Location = new Point(460, 155),
+            Location = new Point(490, 155),
             Size = new Size(70, 28)
         };
 
