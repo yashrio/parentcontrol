@@ -121,12 +121,13 @@ public class SettingsForm : Form
         {
             Text = "启用每日时长限制",
             Location = new Point(20, 45),
-            Size = new Size(200, 20)
+            Size = new Size(220, 20),
+            AutoSize = false
         };
 
         numMaxMinutes = new NumericUpDown
         {
-            Location = new Point(230, 43),
+            Location = new Point(250, 43),
             Size = new Size(80, 25),
             Minimum = 1,
             Maximum = 1440,
@@ -136,7 +137,7 @@ public class SettingsForm : Form
         var lblMinutes = new Label
         {
             Text = "分钟",
-            Location = new Point(315, 45),
+            Location = new Point(335, 45),
             Size = new Size(50, 20),
             AutoSize = true
         };
@@ -170,14 +171,16 @@ public class SettingsForm : Form
         {
             Text = "启用时间段限制",
             Location = new Point(20, 115),
-            Size = new Size(200, 20)
+            Size = new Size(220, 20),
+            AutoSize = false
         };
 
         chkEnableAppBlocking = new CheckBox
         {
             Text = "启用程序阻止",
             Location = new Point(20, 145),
-            Size = new Size(200, 20)
+            Size = new Size(220, 20),
+            AutoSize = false
         };
 
         var lblAction = new Label
@@ -201,12 +204,13 @@ public class SettingsForm : Form
         {
             Text = "提前提醒：",
             Location = new Point(220, 180),
-            Size = new Size(70, 20)
+            Size = new Size(80, 20),
+            AutoSize = true
         };
 
         numWarningSeconds = new NumericUpDown
         {
-            Location = new Point(290, 178),
+            Location = new Point(310, 178),
             Size = new Size(60, 25),
             Minimum = 10,
             Maximum = 300,
@@ -216,7 +220,7 @@ public class SettingsForm : Form
         var lblWarningSeconds = new Label
         {
             Text = "秒",
-            Location = new Point(355, 180),
+            Location = new Point(375, 180),
             Size = new Size(30, 20)
         };
 
@@ -686,6 +690,12 @@ public class SettingsForm : Form
         _settingsService.Settings.TimeLimitWarningSeconds = (int)numWarningSeconds.Value;
 
         _settingsService.SaveSettings();
+
+        // 更新监控间隔和重新检查状态，使设置立即生效
+        _monitorService.UpdateMonitorInterval();
+        _monitorService.RecheckStatus();
+
         MessageBox.Show("设置已保存", "成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
-    }
+}
+
 }

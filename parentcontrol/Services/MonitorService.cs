@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using parentcontrol.Models;
 
 namespace parentcontrol.Services;
@@ -10,11 +11,12 @@ public class MonitorService : IDisposable
 {
     private readonly SettingsService _settingsService;
     private readonly System.Windows.Forms.Timer _monitorTimer;
+    private readonly SessionNotificationWindow _sessionWindow;
     private bool _isRunning;
     private bool _isLocked;
     private bool _warningShown;
+    private bool _isActionExecuted;
     private DateTime _lastCheckTime;
-
     /// <summary>
     /// 当超时时触发
     /// </summary>
@@ -57,6 +59,7 @@ public class MonitorService : IDisposable
         _monitorTimer.Tick += OnMonitorTick;
         _lastCheckTime = DateTime.Now;
         _warningShown = false;
+        _sessionWindow = new SessionNotificationWindow(OnSessionUnlock);
     }
 
     public void Start()
@@ -67,11 +70,44 @@ public class MonitorService : IDisposable
         }
 
         _isRunning = true;
-        _isLocked = false;
         _warningShown = false;
+        _isActionExecuted = false;
         _lastCheckTime = DateTime.Now;
         _monitorTimer.Interval = _settingsService.Settings.MonitorIntervalSeconds * 1000;
         _monitorTimer.Start();
+
+        // 启动时先检查日期变化，重置使用记录
+        var currentUsage = _settingsService.Usage;
+        if (currentUsage.Date != DateOnly.FromDateTime(DateTime.Today))
+        {
+            _settingsService.LoadUsage();
+            _isLocked = false;
+            _warningShown = false;
+            _isActionExecuted = false;
+        }
+
+        // 启动时检查是否已经超时
+        if (_settingsService.IsOverTimeLimit())
+        {
+            _isLocked = true;
+            _isActionExecuted = true;
+            TimeLimitReached?.Invoke(this, new TimeLimitEventArgs
+            {
+                UsedMinutes = _settingsService.Usage.TotalSeconds / 60,
+                MaxMinutes = _settingsService.Settings.MaxDailyMinutes
+            });
+        }
+        // 启动时检查是否在允许时间段外
+        else if (!_settingsService.IsWithinAllowedTime())
+        {
+            _isLocked = true;
+            _isActionExecuted = true;
+            OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
+        }
+        else
+        {
+            _isLocked = false;
+        }
     }
 
     /// <summary>
@@ -81,6 +117,85 @@ public class MonitorService : IDisposable
     {
         _isRunning = false;
         _monitorTimer.Stop();
+    }
+
+    /// <summary>
+    /// 更新监控间隔（设置修改后调用）
+    /// </summary>
+    public void UpdateMonitorInterval()
+    {
+        if (_isRunning)
+        {
+            _monitorTimer.Interval = _settingsService.Settings.MonitorIntervalSeconds * 1000;
+        }
+    }
+
+    /// <summary>
+    /// 重新检查状态（设置修改后调用）
+    /// </summary>
+    public void RecheckStatus()
+    {
+        if (!_isRunning)
+        {
+            return;
+        }
+
+        // 先检查日期变化，重置使用记录
+        var currentUsage = _settingsService.Usage;
+        if (currentUsage.Date != DateOnly.FromDateTime(DateTime.Today))
+        {
+            _settingsService.LoadUsage();
+            _isLocked = false;
+            _warningShown = false;
+            _isActionExecuted = false;
+        }
+
+        // 检查是否超时
+        if (_settingsService.IsOverTimeLimit())
+        {
+            if (!_isLocked)
+            {
+                _isLocked = true;
+                _isActionExecuted = true;
+                TimeLimitReached?.Invoke(this, new TimeLimitEventArgs
+                {
+                    UsedMinutes = _settingsService.Usage.TotalSeconds / 60,
+                    MaxMinutes = _settingsService.Settings.MaxDailyMinutes
+                });
+            }
+        }
+        // 检查时间段限制
+        else if (!_settingsService.IsWithinAllowedTime())
+        {
+            if (!_isLocked)
+            {
+                _isLocked = true;
+                _isActionExecuted = true;
+                OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
+            }
+        }
+        // 不超时且在允许时间段内，解除锁定
+        else if (_isLocked)
+        {
+            _isLocked = false;
+            _isActionExecuted = false;
+        }
+    }
+
+    /// <summary>
+    /// 重置锁定状态（重新启用限制检测）
+    /// </summary>
+    public void ResetLockState()
+    {
+        if (!_isRunning)
+        {
+            return;
+        }
+
+        _isLocked = false;
+        _warningShown = false;
+        _isActionExecuted = false;
+        _lastCheckTime = DateTime.Now;
     }
 
     private void OnMonitorTick(object? sender, EventArgs e)
@@ -101,6 +216,7 @@ public class MonitorService : IDisposable
             _settingsService.LoadUsage();
             _isLocked = false;
             _warningShown = false;
+            _isActionExecuted = false;
         }
 
         // 更新使用时长
@@ -132,6 +248,7 @@ public class MonitorService : IDisposable
         if (_settingsService.IsOverTimeLimit() && !_isLocked)
         {
             _isLocked = true;
+            _isActionExecuted = true;
             TimeLimitReached?.Invoke(this, new TimeLimitEventArgs
             {
                 UsedMinutes = _settingsService.Usage.TotalSeconds / 60,
@@ -143,6 +260,7 @@ public class MonitorService : IDisposable
         if (!_settingsService.IsWithinAllowedTime() && !_isLocked)
         {
             _isLocked = true;
+            _isActionExecuted = true;
             OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
         }
 
@@ -232,7 +350,122 @@ public class MonitorService : IDisposable
     public void Dispose()
     {
         _monitorTimer.Dispose();
+        _sessionWindow?.Dispose();
     }
+
+    private void OnSessionUnlock()
+    {
+        if (!_isRunning)
+        {
+            return;
+        }
+
+        _lastCheckTime = DateTime.Now;
+
+        // 先检查日期变化，重置使用记录
+        var currentUsage = _settingsService.Usage;
+        if (currentUsage.Date != DateOnly.FromDateTime(DateTime.Today))
+        {
+            _settingsService.LoadUsage();
+            _isLocked = false;
+            _warningShown = false;
+            _isActionExecuted = false;
+        }
+
+        // 如果已经执行过超时动作且仍然超时，重新触发锁屏
+        if (_isActionExecuted && _isLocked)
+        {
+            if (_settingsService.IsOverTimeLimit())
+            {
+                // 重新触发超时锁屏
+                TimeLimitReached?.Invoke(this, new TimeLimitEventArgs
+                {
+                    UsedMinutes = _settingsService.Usage.TotalSeconds / 60,
+                    MaxMinutes = _settingsService.Settings.MaxDailyMinutes
+                });
+            }
+            else if (!_settingsService.IsWithinAllowedTime())
+            {
+                // 重新触发时间段限制锁屏
+                OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
+                // 不再超时，清除锁定状态
+                _isLocked = false;
+                _isActionExecuted = false;
+            }
+        }
+        else
+        {
+            // 首次解锁，检查是否超时
+            if (_settingsService.IsOverTimeLimit() && !_isLocked)
+            {
+                _isLocked = true;
+                _isActionExecuted = true;
+                TimeLimitReached?.Invoke(this, new TimeLimitEventArgs
+                {
+                    UsedMinutes = _settingsService.Usage.TotalSeconds / 60,
+                    MaxMinutes = _settingsService.Settings.MaxDailyMinutes
+                });
+            }
+            else if (!_settingsService.IsWithinAllowedTime() && !_isLocked)
+            {
+                _isLocked = true;
+                _isActionExecuted = true;
+                OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
+            }
+        }
+    }
+
+    #region 会话通知窗口
+    private class SessionNotificationWindow : NativeWindow, IDisposable
+    {
+        private const int WM_WTSSESSION_CHANGE = 0x02B1;
+        private const int WTS_SESSION_LOCK = 0x7;
+        private const int WTS_SESSION_UNLOCK = 0x8;
+        private const int NOTIFY_FOR_THIS_SESSION = 0;
+        private readonly Action _onUnlock;
+        private bool _isDisposed;
+
+        [DllImport("wtsapi32.dll")]
+        private static extern bool WTSRegisterSessionNotification(IntPtr hWnd, uint dwFlags);
+
+        [DllImport("wtsapi32.dll")]
+        private static extern bool WTSUnRegisterSessionNotification(IntPtr hWnd);
+
+        public SessionNotificationWindow(Action onUnlock)
+        {
+            _onUnlock = onUnlock;
+            var cp = new CreateParams();
+            CreateHandle(cp);
+            WTSRegisterSessionNotification(Handle, NOTIFY_FOR_THIS_SESSION);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+
+            if (m.Msg == WM_WTSSESSION_CHANGE)
+            {
+                if (m.WParam.ToInt32() == WTS_SESSION_UNLOCK)
+                {
+                    _onUnlock?.Invoke();
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+
+            if (Handle != IntPtr.Zero)
+            {
+                WTSUnRegisterSessionNotification(Handle);
+                DestroyHandle();
+            }
+        }
+    }
+
+    #endregion
 }
 
 #region 事件参数类
@@ -264,5 +497,4 @@ public class TimeLimitWarningEventArgs : EventArgs
     public int RemainingSeconds { get; set; }
     public TimeLimitAction Action { get; set; }
 }
-
-#endregion
+    #endregion

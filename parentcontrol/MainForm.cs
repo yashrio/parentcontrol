@@ -24,13 +24,15 @@ public class MainForm : Form
         InitializeNotifyIcon();
         SetupEventHandlers();
 
-        // 启动监控
-        _monitorService.Start();
+        // 订阅事件（必须在 Start 之前）
         _monitorService.TimeLimitReached += OnTimeLimitReached;
         _monitorService.OutsideAllowedTime += OnOutsideAllowedTime;
         _monitorService.AppBlocked += OnAppBlocked;
         _monitorService.UsageUpdated += OnUsageUpdated;
         _monitorService.TimeLimitWarning += OnTimeLimitWarning;
+
+        // 启动监控
+        _monitorService.Start();
     }
 
     private void SetupForm()
@@ -65,13 +67,17 @@ public class MainForm : Form
         settingsItem.Click += OnSettingsClick;
         _contextMenu.Items.Add(settingsItem);
 
+        // 重新启用限制（需要密码）
+        var resetLimitItem = new ToolStripMenuItem("重新启用限制...");
+        resetLimitItem.Click += OnResetLimitClick;
+        _contextMenu.Items.Add(resetLimitItem);
+
         _contextMenu.Items.Add(new ToolStripSeparator());
 
         // 退出（需要密码）
         var exitItem = new ToolStripMenuItem("退出");
         exitItem.Click += OnExitClick;
         _contextMenu.Items.Add(exitItem);
-
         _notifyIcon = new NotifyIcon
         {
             Icon = CreateDefaultIcon(),
@@ -157,6 +163,16 @@ public class MainForm : Form
         }
     }
 
+    private void OnResetLimitClick(object? sender, EventArgs e)
+    {
+        if (PasswordDialog.ShowAndVerify(this, _settingsService.VerifyPassword, "输入密码以重新启用限制"))
+        {
+            _monitorService.ResetLockState();
+            UpdateNotifyIconText();
+            _notifyIcon?.ShowBalloonTip(3000, "家长控制", "限制已重新启用，将继续检测是否超时", ToolTipIcon.Info);
+        }
+    }
+
     private void OnTimeLimitReached(object? sender, TimeLimitEventArgs e)
     {
         if (InvokeRequired)
@@ -167,15 +183,13 @@ public class MainForm : Form
 
         // 执行超时动作
         var action = _settingsService.Settings.ActionOnTimeLimit;
-        var actionText = action == TimeLimitAction.LockScreen ? "锁定屏幕" : "关闭电脑";
-        
-        MessageBox.Show(
-            $"今日使用时间已达上限 ({e.MaxMinutes} 分钟)\n即将{actionText}，请明天再使用。",
-            "家长控制",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning);
 
-        SystemActionService.ExecuteAction(action);
+        // 显示60秒倒计时窗体，然后执行动作
+        TimeLimitActionForm.ShowAndExecute(
+            action,
+            () => SystemActionService.ExecuteAction(action),
+            _settingsService.VerifyPassword);
+
         UpdateNotifyIconText();
     }
 
