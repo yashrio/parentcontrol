@@ -1,0 +1,121 @@
+using System.Text.Json;
+
+namespace ParentControl.Shared.Protocol;
+
+/// <summary>
+/// 消息类型枚举
+/// </summary>
+public enum MessageType
+{
+    /// <summary>
+    /// 心跳消息
+    /// </summary>
+    Heartbeat,
+    /// <summary>
+    /// 状态上报
+    /// </summary>
+    Status,
+    /// <summary>
+    /// 远程指令
+    /// </summary>
+    Command,
+    /// <summary>
+    /// 配置更新
+    /// </summary>
+    Config,
+    /// <summary>
+    /// 设备响应
+    /// </summary>
+    Response
+}
+
+/// <summary>
+/// 远程动作类型
+/// </summary>
+public enum RemoteActionType
+{
+    LockScreen,
+    Shutdown,
+    UpdateConfig,
+    None
+}
+
+/// <summary>
+/// 消息基类
+/// </summary>
+public class Message
+{
+    public MessageType Type { get; set; }
+}
+
+/// <summary>
+/// 心跳消息
+/// </summary>
+public class HeartbeatMessage : Message
+{
+    public string DeviceId { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// 状态消息
+/// </summary>
+public class StatusMessage : Message
+{
+    public string DeviceId { get; set; } = string.Empty;
+    public DeviceStatus? Status { get; set; }
+}
+
+/// <summary>
+/// 远程指令消息
+/// </summary>
+public class CommandMessage : Message
+{
+    public string DeviceId { get; set; } = string.Empty;
+    public RemoteActionType Action { get; set; }
+    public object? Data { get; set; }
+}
+
+/// <summary>
+/// 配置更新消息
+/// </summary>
+public class ConfigMessage : Message
+{
+    public string DeviceId { get; set; } = string.Empty;
+    public object? Data { get; set; }
+}
+
+/// <summary>
+/// 设备响应消息
+/// </summary>
+public class ResponseMessage : Message
+{
+    public string DeviceId { get; set; } = string.Empty;
+    public bool Success { get; set; }
+    public string Message { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// 设备状态
+/// </summary>
+public class DeviceStatus
+{
+    public string DeviceId { get; set; } = string.Empty;
+    public bool IsOnline { get; set; }
+    public bool IsLocked { get; set; }
+    public DateTime LastSeen { get; set; }
+    public int UsageSeconds { get; set; }
+    public int RemainingSeconds { get; set; }
+    public DateTime? SessionStartTime { get; set; }
+    public int BlockCount { get; set; }
+
+    // 配置摘要
+    public int MaxDailyMinutes { get; set; }
+    public bool EnableDailyLimit { get; set; }
+    public bool EnableTimeSlotLimit { get; set; }
+    public bool EnableAppBlocking { get; set; }
+    public int MonitorIntervalSeconds { get; set; }
+    public RemoteActionType ActionOnTimeLimit { get; set; }
+    public int TimeLimitWarningSeconds { get; set; }
+    public int TimeSlotsCount { get; set; }
+    public int BlockedAppsCount { get; set; }
+}

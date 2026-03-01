@@ -1,4 +1,9 @@
 <Solution>
+  <Project Path="ParentControl.Client.Client/ParentControl.Client.Client.csproj" />
+  <Project Path="ParentControl.Cloud.Server/ParentControl.Cloud.Server.csproj" />
+  #VN|  <Project Path="ParentControl.Shared.Cryptography/ParentControl.Shared.Cryptography.csproj" />
+  <Project Path="ParentControl.Shared.Protocol/ParentControl.Shared.Protocol.csproj" />
+  <Project Path="ParentControl.Shared.Auth/ParentControl.Shared.Auth.csproj" />
   <Project Path="parentcontrol/parentcontrol.csproj" />
   <Project Path="SysMonitorPct/SysMonitorPct.csproj" />
 </Solution>

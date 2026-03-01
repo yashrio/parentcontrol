@@ -1,0 +1,244 @@
+using Microsoft.Extensions.Logging;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using ParentControl.Shared.Auth;
+using ParentControl.Shared.Cryptography;
+using ParentControl.Shared.Protocol;
+
+namespace ParentControl.Client.Client.Services;
+
+/// <summary>
+/// 远程控制客户端 - WebSocket 客户端实现
+/// </summary>
+public class RemoteControlClient : IDisposable
+{
+    private readonly string _serverUrl;
+    private readonly string _deviceId;
+    private readonly string _token;
+    private readonly ILogger<RemoteControlClient> _logger;
+    private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private ClientWebSocket? _webSocket;
+    private Task? _receiveTask;
+    private bool _isConnected;
+    private bool _disposed;
+
+    public event EventHandler<Message>? MessageReceived;
+    public event EventHandler<bool>? ConnectionStateChanged;
+
+    public bool IsConnected => _isConnected;
+
+    public RemoteControlClient(
+        string serverUrl,
+        string deviceId,
+        string token,
+        ILogger<RemoteControlClient> logger)
+    {
+        _serverUrl = serverUrl;
+        _deviceId = deviceId;
+        _token = token;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// 连接到服务器
+    /// </summary>
+    public async Task ConnectAsync()
+    {
+        if (_webSocket != null && _webSocket.State == WebSocketState.Open)
+        {
+            _logger.LogInformation("Already connected");
+            return;
+        }
+
+        try
+        {
+            _webSocket = new ClientWebSocket();
+            var uri = new Uri($"{_serverUrl}?deviceId={Uri.EscapeDataString(_deviceId)}&token={Uri.EscapeDataString(_token)}");
+            
+            _logger.LogInformation($"Connecting to {uri}...");
+            await _webSocket.ConnectAsync(uri, _cancellationTokenSource.Token);
+            
+            _isConnected = true;
+            ConnectionStateChanged?.Invoke(this, true);
+            _logger.LogInformation("Connected successfully");
+
+            // 开始接收消息
+            _receiveTask = ReceiveMessagesAsync();
+        }
+        catch (Exception ex)
+        {
+            _isConnected = false;
+            ConnectionStateChanged?.Invoke(this, false);
+            _logger.LogError(ex, "Failed to connect");
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 断开连接
+    /// </summary>
+    public async Task DisconnectAsync()
+    {
+        if (_webSocket == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _webSocket.CloseAsync(
+                WebSocketCloseStatus.NormalClosure,
+                "Disconnecting",
+                _cancellationTokenSource.Token);
+            
+            _isConnected = false;
+            ConnectionStateChanged?.Invoke(this, false);
+            _logger.LogInformation("Disconnected successfully");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error while disconnecting");
+        }
+    }
+
+    /// <summary>
+    /// 发送消息
+    /// </summary>
+    public async Task SendMessageAsync(Message message)
+    {
+        if (_webSocket == null || _webSocket.State != WebSocketState.Open)
+        {
+            throw new InvalidOperationException("Not connected");
+        }
+
+        // 调试：强制序列化所有属性
+        string messageJson;
+        if (message is StatusMessage sm)
+        {
+            messageJson = JsonSerializer.Serialize(sm);
+        }
+        else
+        {
+            messageJson = JsonSerializer.Serialize(message);
+        }
+        _logger.LogInformation($"Sending message: {messageJson}");
+        var messageBytes = Encoding.UTF8.GetBytes(messageJson);
+
+        await _webSocket.SendAsync(
+            new ArraySegment<byte>(messageBytes),
+            WebSocketMessageType.Text,
+            true,
+            _cancellationTokenSource.Token);
+        _logger.LogInformation("Message sent successfully");
+    }
+
+    /// <summary>
+    /// 发送心跳
+    /// </summary>
+    public async Task SendHeartbeatAsync()
+    {
+        var heartbeat = new HeartbeatMessage
+        {
+            Type = MessageType.Heartbeat,
+            DeviceId = _deviceId
+        };
+
+        await SendMessageAsync(heartbeat);
+        _logger.LogDebug("Heartbeat sent");
+    }
+
+    /// <summary>
+    /// 接收消息循环
+    /// </summary>
+    private async Task ReceiveMessagesAsync()
+    {
+        var buffer = new byte[4096];
+
+        while (_webSocket != null && _webSocket.State == WebSocketState.Open && !_cancellationTokenSource.Token.IsCancellationRequested)
+        {
+            try
+            {
+                var result = await _webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), _cancellationTokenSource.Token);
+
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    _logger.LogInformation("Server closed connection");
+                    await HandleDisconnection();
+                    break;
+                }
+
+                var messageBytes = buffer.Take(result.Count).ToArray();
+                var messageJson = Encoding.UTF8.GetString(messageBytes);
+                
+                _logger.LogDebug($"Received message: {messageJson}");
+
+                // 解析并触发消息事件
+                var message = JsonSerializer.Deserialize<Message>(messageJson, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+
+                if (message != null)
+                {
+                    MessageReceived?.Invoke(this, message);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Receive task cancelled");
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error receiving message");
+                await HandleDisconnection();
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 处理断开连接
+    /// </summary>
+    private async Task HandleDisconnection()
+    {
+        _isConnected = false;
+        ConnectionStateChanged?.Invoke(this, false);
+        _logger.LogWarning("Disconnected, will attempt to reconnect");
+        
+        // TODO: 实现自动重连逻辑
+        await Task.Delay(TimeSpan.FromSeconds(5), _cancellationTokenSource.Token);
+        
+        try
+        {
+            await ConnectAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to reconnect");
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _cancellationTokenSource.Cancel();
+        _webSocket?.Dispose();
+        _cancellationTokenSource.Dispose();
+        
+        try
+        {
+            _receiveTask?.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error waiting for receive task");
+        }
+    }
+}

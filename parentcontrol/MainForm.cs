@@ -2,6 +2,7 @@ using System.Diagnostics;
 using parentcontrol.Forms;
 using parentcontrol.Models;
 using parentcontrol.Services;
+
 namespace parentcontrol;
 
 /// <summary>
@@ -11,18 +12,27 @@ public class MainForm : Form
 {
     private readonly SettingsService _settingsService;
     private readonly MonitorService _monitorService;
+    private readonly RemoteControlService? _remoteControlService;
     private NotifyIcon? _notifyIcon;
     private ContextMenuStrip? _contextMenu;
     private bool _isExitRequested;
 
-    public MainForm(SettingsService settingsService, MonitorService monitorService)
+    public MainForm(SettingsService settingsService, MonitorService monitorService, RemoteControlService? remoteControlService = null)
     {
         _settingsService = settingsService;
         _monitorService = monitorService;
+        _remoteControlService = remoteControlService;
 
         SetupForm();
         InitializeNotifyIcon();
         SetupEventHandlers();
+
+        // 订阅远程控制事件
+        if (_remoteControlService != null)
+        {
+            _remoteControlService.ConnectionStateChanged += OnRemoteConnectionStateChanged;
+            _remoteControlService.ConnectionError += OnRemoteConnectionError;
+        }
 
         // 订阅事件（必须在 Start 之前）
         _monitorService.TimeLimitReached += OnTimeLimitReached;
@@ -49,6 +59,14 @@ public class MainForm : Form
     private void InitializeNotifyIcon()
     {
         _contextMenu = new ContextMenuStrip();
+
+        // 显示远程控制状态
+        var remoteStatusText = _remoteControlService?.IsConnected == true ? "远程: 在线" : "远程: 离线";
+        var remoteStatusItem = new ToolStripMenuItem(remoteStatusText)
+        {
+            Enabled = false
+        };
+        _contextMenu.Items.Add(remoteStatusItem);
 
         // 显示状态
         var statusItem = new ToolStripMenuItem("状态: 运行中");
@@ -78,6 +96,7 @@ public class MainForm : Form
         var exitItem = new ToolStripMenuItem("退出");
         exitItem.Click += OnExitClick;
         _contextMenu.Items.Add(exitItem);
+
         _notifyIcon = new NotifyIcon
         {
             Icon = CreateDefaultIcon(),
@@ -264,6 +283,7 @@ public class MainForm : Form
 
         var status = _monitorService.IsLocked ? "已锁定" : "运行中";
         var remaining = _settingsService.GetRemainingTimeText();
+        var remoteStatus = _remoteControlService?.IsConnected == true ? "✓" : "✗";
         
         // 构建托盘提示文本（显示规则摘要）
         var rules = new List<string>();
@@ -275,8 +295,6 @@ public class MainForm : Form
         
         if (_settingsService.Settings.EnableTimeSlotLimit)
         {
-            var now = DateTime.Now;
-            var currentTime = TimeOnly.FromDateTime(now);
             rules.Add("时段限制");
         }
         
@@ -292,35 +310,68 @@ public class MainForm : Form
         var rulesText = rules.Count > 0 ? string.Join(" | ", rules) : "无限制";
         
         // 托盘提示（限制127字符）
-        var toolTipText = $"家长控制\n状态: {status}\n剩余: {remaining}\n规则: {rulesText}";
+        var toolTipText = $"家长控制 [{remoteStatus}]\n状态: {status}\n剩余: {remaining}\n规则: {rulesText}";
         _notifyIcon.Text = toolTipText.Length > 127 ? toolTipText.Substring(0, 124) + "..." : toolTipText;
         
         // 更新菜单项
         if (_contextMenu.Items.Count > 0)
         {
-            _contextMenu.Items[0].Text = $"状态: {status}";
-        }
-        if (_contextMenu.Items.Count > 1)
-        {
-            _contextMenu.Items[1].Text = $"剩余: {remaining}";
-        }
-        
-        // 添加规则显示菜单项（如果还没有）
-        if (_contextMenu.Items.Count > 2 && _contextMenu.Items[2] is ToolStripSeparator)
-        {
-            // 在分隔符前插入规则项
-            var rulesMenuItem = new ToolStripMenuItem($"规则: {rulesText}")
+            var index = 0;
+            // 远程状态项
+            if (_contextMenu.Items.Count > index)
             {
-                Enabled = false
-            };
-            _contextMenu.Items.Insert(2, rulesMenuItem);
+                _contextMenu.Items[index].Text = $"远程: {(_remoteControlService?.IsConnected == true ? "在线" : "离线")}";
+                index++;
+            }
+            // 状态项
+            if (_contextMenu.Items.Count > index)
+            {
+                _contextMenu.Items[index].Text = $"状态: {status}";
+                index++;
+            }
+            // 剩余时间项
+            if (_contextMenu.Items.Count > index)
+            {
+                _contextMenu.Items[index].Text = $"剩余: {remaining}";
+            }
         }
+    }
+
+    private void OnRemoteConnectionStateChanged(object? sender, bool connected)
+    {
+        if (InvokeRequired)
+        {
+            Invoke(() => OnRemoteConnectionStateChanged(sender, connected));
+            return;
+        }
+
+        UpdateNotifyIconText();
+        
+        var status = connected ? "在线" : "离线";
+        _notifyIcon?.ShowBalloonTip(3000, "远程控制", $"远程控制已{status}", ToolTipIcon.Info);
+    }
+
+    private void OnRemoteConnectionError(object? sender, string error)
+    {
+        if (InvokeRequired)
+        {
+            Invoke(() => OnRemoteConnectionError(sender, error));
+            return;
+        }
+
+        _notifyIcon?.ShowBalloonTip(5000, "远程控制错误", $"连接错误: {error}", ToolTipIcon.Error);
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            if (_remoteControlService != null)
+            {
+                _remoteControlService.ConnectionStateChanged -= OnRemoteConnectionStateChanged;
+                _remoteControlService.ConnectionError -= OnRemoteConnectionError;
+            }
+            _remoteControlService?.Dispose();
             _notifyIcon?.Dispose();
             _contextMenu?.Dispose();
             _monitorService?.Dispose();

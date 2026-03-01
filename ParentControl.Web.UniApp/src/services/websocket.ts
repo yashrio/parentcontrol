@@ -1,0 +1,306 @@
+import { ref, onUnmounted } from 'vue'
+import { ConnectionStatus } from '@/types'
+import type {
+  Message,
+  HeartbeatMessage,
+  CommandMessage,
+  ConfigMessage,
+  ResponseMessage,
+  StatusMessage,
+  AppConfig,
+  MessageType
+} from '@/types'
+
+// WebSocket 服务类
+class WebSocketService {
+  private reconnectTimer: number | null = null
+  private heartbeatTimer: number | null = null
+  private messageHandlers: Map<MessageType, Array<(msg: any) => void>> = new Map()
+  private _connectionStatus = ref<ConnectionStatus>(ConnectionStatus.Disconnected)
+  private _isConnected = ref(false)
+  private webSocket: WebSocket | null = null
+
+  // 获取设备 ID
+  private get deviceId(): string {
+    let deviceId = uni.getStorageSync('deviceId')
+    if (!deviceId) {
+      deviceId = this.generateDeviceId()
+      uni.setStorageSync('deviceId', deviceId)
+    }
+    return deviceId
+  }
+
+  // 获取 Token（强制重新生成）
+  private get token(): string {
+    // 每次都重新生成，确保使用最新逻辑
+    const token = this.generateToken()
+    uni.setStorageSync('token', token)
+    return token
+  }
+
+
+  // 生成设备 ID
+  private generateDeviceId(): string {
+    return 'PC-' + Date.now().toString(36).slice(-8).toUpperCase()
+  }
+
+  // 生成 Token（简化版）
+  private generateToken(): string {
+    // 简化版：直接返回deviceId，Cloud Server的ValidateToken会验证deviceId匹配
+    return this.deviceId
+  }
+
+  // 获取服务器 URL
+  private get serverUrl(): string {
+    return uni.getStorageSync('serverUrl') || 'ws://localhost:5505'
+  }
+
+  // 连接状态（响应式）
+  get connectionStatus() {
+    return this._connectionStatus
+  }
+
+  // 是否已连接
+  get isConnected() {
+    return this._isConnected
+  }
+
+  // 连接 WebSocket
+  connect(serverUrl?: string) {
+    if (serverUrl) {
+      uni.setStorageSync('serverUrl', serverUrl)
+    }
+
+    // 检查是否已连接
+    if (this.webSocket && (this.webSocket.readyState === 0 || this.webSocket.readyState === 1)) {
+      console.log('WebSocket already connected or connecting')
+      return
+    }
+
+    this._connectionStatus.value = ConnectionStatus.Connecting
+    const url = `${this.serverUrl}?deviceId=${encodeURIComponent(this.deviceId)}&token=${encodeURIComponent(this.token)}`
+
+    console.log('Connecting to:', url)
+    console.log('deviceId:', this.deviceId)
+    console.log('token:', this.token)
+
+    try {
+      // H5环境使用原生WebSocket API
+      this.webSocket = new WebSocket(url)
+
+      // 连接打开
+      this.webSocket.onopen = () => {
+        console.log('WebSocket opened')
+        this._connectionStatus.value = ConnectionStatus.Connected
+        this._isConnected.value = true
+        this.startHeartbeat()
+        uni.showToast({
+          title: '已连接到服务器',
+          icon: 'success'
+        })
+      }
+
+      // 接收消息
+      this.webSocket.onmessage = (event: MessageEvent) => {
+        try {
+          const message: Message = JSON.parse(event.data)
+          console.log('Received message:', message)
+          this.handleMessage(message)
+        } catch (error) {
+          console.error('Failed to parse message:', error)
+        }
+      }
+
+      // 连接关闭
+      this.webSocket.onclose = () => {
+        console.log('WebSocket closed')
+        this._connectionStatus.value = ConnectionStatus.Disconnected
+        this._isConnected.value = false
+        this.stopHeartbeat()
+        this.scheduleReconnect()
+      }
+
+      // 连接错误
+      this.webSocket.onerror = (error: Event) => {
+        console.error('WebSocket error:', error)
+        this._connectionStatus.value = ConnectionStatus.Error
+        this._isConnected.value = false
+        this.stopHeartbeat()
+        this.scheduleReconnect()
+      }
+
+    } catch (error) {
+      console.error('Failed to create WebSocket:', error)
+      this._connectionStatus.value = ConnectionStatus.Error
+      this._isConnected.value = false
+      this.scheduleReconnect()
+    }
+  }
+
+  // 断开连接
+  disconnect() {
+    console.log('Disconnecting WebSocket')
+    this.stopHeartbeat()
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    if (this.webSocket) {
+      this.webSocket.close()
+      this.webSocket = null
+    }
+    this._connectionStatus.value = ConnectionStatus.Disconnected
+    this._isConnected.value = false
+  }
+
+  // 发送消息
+  send(message: Message): boolean {
+    if (!this._isConnected.value || !this.webSocket) {
+      console.error('WebSocket not connected')
+      uni.showToast({
+        title: '未连接到服务器',
+        icon: 'none'
+      })
+      return false
+    }
+
+    try {
+      const json = JSON.stringify(message)
+      console.log('Sending message:', json)
+      this.webSocket.send(json)
+      return true
+    } catch (error) {
+      console.error('Failed to send message:', error)
+      return false
+    }
+  }
+
+  // 注册消息处理器
+  on(messageType: MessageType, handler: (msg: any) => void) {
+    if (!this.messageHandlers.has(messageType)) {
+      this.messageHandlers.set(messageType, [])
+    }
+    this.messageHandlers.get(messageType)!.push(handler)
+  }
+
+  // 取消消息处理器
+  off(messageType: MessageType, handler: (msg: any) => void) {
+    const handlers = this.messageHandlers.get(messageType)
+    if (handlers) {
+      const index = handlers.indexOf(handler)
+      if (index > -1) {
+        handlers.splice(index,1)
+      }
+    }
+  }
+
+  // 处理接收到的消息
+  private handleMessage(message: Message) {
+    const handlers = this.messageHandlers.get(message.type)
+    if (handlers) {
+      handlers.forEach(handler => handler(message))
+    }
+  }
+
+  // 开始心跳
+  private startHeartbeat() {
+    this.heartbeatTimer = setInterval(() => {
+      this.sendHeartbeat()
+    },30000) as unknown as number // 30秒一次
+  }
+
+  // 停止心跳
+  private stopHeartbeat() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer)
+      this.heartbeatTimer = null
+    }
+  }
+
+  // 发送心跳
+  private sendHeartbeat() {
+    const heartbeat: HeartbeatMessage = {
+      type: 0, // Heartbeat
+      deviceId: this.deviceId
+    }
+    this.send(heartbeat)
+  }
+
+  // 计划重连
+  private scheduleReconnect() {
+    if (this.reconnectTimer) {
+      return
+    }
+
+    console.log('Scheduling reconnect in 5 seconds')
+    this.reconnectTimer = setTimeout(() => {
+      console.log('Reconnecting...')
+      this.reconnectTimer = null
+      this.connect()
+    }, 5000) as unknown as number
+  }
+
+  // 发送锁屏命令
+  sendLockScreen(): boolean {
+    const command: CommandMessage = {
+      type: 2, // Command
+      deviceId: this.deviceId,
+      action: 0, // LockScreen
+      data: null
+    }
+    return this.send(command)
+  }
+
+  // 发送关机命令
+  sendShutdown(): boolean {
+    const command: CommandMessage = {
+      type: 2, // Command
+      deviceId: this.deviceId,
+      action: 1, // Shutdown
+      data: null
+    }
+    return this.send(command)
+  }
+
+  // 发送配置更新
+  sendConfig(config: AppConfig): boolean {
+    const command: ConfigMessage = {
+      type: 3, // Config
+      deviceId: this.deviceId,
+      data: config
+    }
+    return this.send(command)
+  }
+
+  // 清理
+  destroy() {
+    this.disconnect()
+    this.messageHandlers.clear()
+  }
+}
+
+// 导出单例
+export const webSocketService = new WebSocketService()
+
+// 导出组合式函数
+export function useWebSocket() {
+  const connectionStatus = webSocketService.connectionStatus
+  const isConnected = webSocketService.isConnected
+
+  onUnmounted(() => {
+    // 组件卸载时不自动断开，保持全局连接
+  })
+
+  return {
+    connectionStatus,
+    isConnected,
+    connect: (url?: string) => webSocketService.connect(url),
+    disconnect: () => webSocketService.disconnect(),
+    send: (msg: Message) => webSocketService.send(msg),
+    on: (type: MessageType, handler: (msg: any) => void) => webSocketService.on(type, handler),
+    off: (type: MessageType, handler: (msg: any) => void) => webSocketService.off(type, handler),
+    sendLockScreen: () => webSocketService.sendLockScreen(),
+    sendShutdown: () => webSocketService.sendShutdown(),
+    sendConfig: (config: AppConfig) => webSocketService.sendConfig(config)
+  }
+}

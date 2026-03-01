@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using parentcontrol.Models;
 using parentcontrol.Services;
 
 namespace parentcontrol;
@@ -28,12 +31,76 @@ internal static class Program
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            // 加载配置
+            var configuration = new ConfigurationBuilder()
+                .SetBasePath(AppDomain.CurrentDomain.BaseDirectory)
+                .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
+                .Build();
+
+            // 配置日志输出到文件
+            var logDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "ParentControl",
+                "logs");
+            if (!Directory.Exists(logDir))
+            {
+                Directory.CreateDirectory(logDir);
+            }
+            var logFile = Path.Combine(logDir, $"parentcontrol-{DateTime.Now:yyyyMMdd}.log");
+
+            using var loggerFactory = LoggerFactory.Create(builder =>
+            {
+                builder.AddConfiguration(configuration.GetSection("Logging"));
+                builder.AddConsole();
+                builder.AddProvider(new FileLoggerProvider(logFile));
+                builder.SetMinimumLevel(LogLevel.Information);
+            });
+
+            var logger = loggerFactory.CreateLogger("Program");
+
             // 初始化服务
             var settingsService = new SettingsService();
             var monitorService = new MonitorService(settingsService);
 
+            // 初始化远程控制服务
+            RemoteControlService? remoteControlService = null;
+            var remoteControlSettings = new RemoteControlSettings();
+            configuration.GetSection("RemoteControl").Bind(remoteControlSettings);
+
+            if (remoteControlSettings.AutoConnect && !string.IsNullOrEmpty(remoteControlSettings.ServerUrl))
+            {
+                try
+                {
+                    remoteControlService = new RemoteControlService(
+                        remoteControlSettings.ServerUrl,
+                        remoteControlSettings.DeviceId,
+                        remoteControlSettings.Token,
+                        settingsService,
+                        monitorService,
+                        loggerFactory);
+
+                    // 在后台连接
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await remoteControlService.ConnectAsync();
+                            logger.LogInformation("Remote control connected successfully");
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogError(ex, "Failed to connect to remote control server");
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Failed to initialize remote control service");
+                }
+            }
+
             // 运行主窗体
-            Application.Run(new MainForm(settingsService, monitorService));
+            Application.Run(new MainForm(settingsService, monitorService, remoteControlService));
         }
         finally
         {
@@ -42,5 +109,4 @@ internal static class Program
             _mutex?.Dispose();
         }
     }
-
 }
