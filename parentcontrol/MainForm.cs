@@ -295,7 +295,16 @@ public class MainForm : Form
         
         if (_settingsService.Settings.EnableTimeSlotLimit)
         {
-            rules.Add("时段限制");
+            var timeSlots = _settingsService.Settings.AllowedTimeSlots;
+            if (timeSlots.Count > 0)
+            {
+                var slotTexts = timeSlots.Select(s => $"{s.StartTime:HH:mm}-{s.EndTime:HH:mm}").ToList();
+                rules.Add($"时段: {string.Join(", ", slotTexts)}");
+            }
+            else
+            {
+                rules.Add("时段限制");
+            }
         }
         
         if (_settingsService.Settings.EnableAppBlocking)
