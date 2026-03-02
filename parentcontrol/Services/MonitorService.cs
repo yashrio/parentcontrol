@@ -60,6 +60,19 @@ public class MonitorService : IDisposable
         _lastCheckTime = DateTime.Now;
         _warningShown = false;
         _sessionWindow = new SessionNotificationWindow(OnSessionUnlock);
+
+        // 订阅配置变更事件
+        _settingsService.SettingsChanged += OnSettingsChanged;
+    }
+
+    /// <summary>
+    /// 配置变更处理
+    /// </summary>
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        System.Diagnostics.Debug.WriteLine("MonitorService: Settings changed, updating...");
+        UpdateMonitorInterval();
+        RecheckStatus();
     }
 
     public void Start()
@@ -349,6 +362,7 @@ public class MonitorService : IDisposable
 
     public void Dispose()
     {
+        _settingsService.SettingsChanged -= OnSettingsChanged;
         _monitorTimer.Dispose();
         _sessionWindow?.Dispose();
     }

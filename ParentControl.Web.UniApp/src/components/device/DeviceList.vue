@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useAppStore } from '@/stores/app'
+import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
 
 // 在线设备列表组件
 const appStore = useAppStore()
+const deviceStatusRefresh = useDeviceStatusRefresh()
 
 // 在线设备列表
 const onlineDevices = computed(() => appStore.onlineDevices)
@@ -13,15 +15,30 @@ const selectedDeviceId = computed(() => appStore.selectedDeviceId)
 const selectedDevice = computed(() => {
   return onlineDevices.value.find(d => d.deviceId === selectedDeviceId.value) || null
   })
+
+// 刷新设备列表
+const refreshDevices = async () => {
+  uni.showToast({
+    title: '刷新中...',
+    icon: 'loading'
+  })
+  await deviceStatusRefresh.refreshAllDevices()
+  uni.hideToast()
+  uni.showToast({
+    title: '刷新完成',
+    icon: 'success',
+    duration: 1500
+  })
+}
 </script>
 
 <template>
   <view class="bg-white rounded-2xl p-6 shadow-lg">
     <view class="flex items-center justify-between mb-6">
       <text class="text-xl font-bold text-gray-800">在线设备列表</text>
-      <button 
+      <button
         class="px-4 py-2 bg-indigo-500 text-white rounded-lg text-sm font-medium active:opacity-80 transition-opacity"
-        @tap="appStore.refreshAllDevices"
+        @tap="refreshDevices"
       >
         刷新
       </button>

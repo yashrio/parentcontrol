@@ -8,7 +8,7 @@ namespace parentcontrol.Services;
 /// <summary>
 /// 设置管理服务
 /// </summary>
-public class SettingsService
+public class SettingsService : IDisposable
 {
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -24,14 +24,107 @@ public class SettingsService
 
     private AppSettings _settings = new();
     private DailyUsageRecord _usage = new();
+    private FileSystemWatcher? _settingsWatcher;
+    private readonly object _lockObject = new();
+    private bool _isDisposed;
+    private bool _isSaving;
 
     public AppSettings Settings => _settings;
     public DailyUsageRecord Usage => _usage;
+
+    /// <summary>
+    /// 配置变更事件
+    /// </summary>
+    public event EventHandler? SettingsChanged;
 
     public SettingsService()
     {
         LoadSettings();
         LoadUsage();
+        InitializeFileWatcher();
+    }
+
+    /// <summary>
+    /// 初始化文件监视器
+    /// </summary>
+    private void InitializeFileWatcher()
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(SettingsPath);
+            if (string.IsNullOrEmpty(directory))
+            {
+                return;
+            }
+
+            // 确保目录存在
+            if (!Directory.Exists(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            _settingsWatcher = new FileSystemWatcher(directory)
+            {
+                Filter = "settings.json",
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size,
+                EnableRaisingEvents = true
+            };
+
+            // 防抖处理：延迟加载以避免保存时的重复触发
+            var debounceTimer = new System.Timers.Timer(500) { AutoReset = false };
+            debounceTimer.Elapsed += (s, e) =>
+            {
+                ReloadSettings();
+            };
+
+            _settingsWatcher.Changed += (s, e) =>
+            {
+                if (!_isSaving && e.ChangeType == WatcherChangeTypes.Changed)
+                {
+                    debounceTimer.Stop();
+                    debounceTimer.Start();
+                }
+            };
+
+            System.Diagnostics.Debug.WriteLine("Settings file watcher initialized");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to initialize file watcher: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 重新加载设置（当文件被外部修改时）
+    /// </summary>
+    public void ReloadSettings()
+    {
+        lock (_lockObject)
+        {
+            try
+            {
+                if (!File.Exists(SettingsPath))
+                {
+                    return;
+                }
+
+                var json = File.ReadAllText(SettingsPath);
+                var newSettings = JsonSerializer.Deserialize<AppSettings>(json);
+
+                if (newSettings != null)
+                {
+                    _settings = newSettings;
+                    System.Diagnostics.Debug.WriteLine("Settings reloaded from file");
+
+                    // 触发配置变更事件
+                    SettingsChanged?.Invoke(this, EventArgs.Empty);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Failed to reload settings: {ex.Message}");
+            }
+        }
     }
 
     /// <summary>
@@ -39,31 +132,34 @@ public class SettingsService
     /// </summary>
     public void LoadSettings()
     {
-        try
+        lock (_lockObject)
         {
-            if (File.Exists(SettingsPath))
+            try
             {
-                var json = File.ReadAllText(SettingsPath);
-                _settings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
-            }
-            else
-            {
-                // 首次运行，设置默认密码
-                _settings = new AppSettings
+                if (File.Exists(SettingsPath))
                 {
-                    PasswordHash = HashPassword("123456"),
-                    MaxDailyMinutes = 120,
-                    AllowedTimeSlots = new List<TimeSlot>
+                    var json = File.ReadAllText(SettingsPath);
+                    _settings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+                }
+                else
+                {
+                    // 首次运行，设置默认密码
+                    _settings = new AppSettings
                     {
-                        new() { StartTime = new TimeOnly(8, 0), EndTime = new TimeOnly(22, 0), Description = "默认时段" }
-                    }
-                };
-                SaveSettings();
+                        PasswordHash = HashPassword("123456"),
+                        MaxDailyMinutes = 120,
+                        AllowedTimeSlots = new List<TimeSlot>
+                        {
+                            new() { StartTime = new TimeOnly(8, 0), EndTime = new TimeOnly(22, 0), Description = "默认时段" }
+                        }
+                    };
+                    SaveSettings();
+                }
             }
-        }
-        catch
-        {
-            _settings = new AppSettings();
+            catch
+            {
+                _settings = new AppSettings();
+            }
         }
     }
 
@@ -72,21 +168,43 @@ public class SettingsService
     /// </summary>
     public void SaveSettings()
     {
-        try
+        lock (_lockObject)
         {
-            var directory = Path.GetDirectoryName(SettingsPath);
-            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+            try
             {
-                Directory.CreateDirectory(directory);
-            }
+                _isSaving = true;
+                var directory = Path.GetDirectoryName(SettingsPath);
+                if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
 
-            var options = new JsonSerializerOptions { WriteIndented = true };
-            var json = JsonSerializer.Serialize(_settings, options);
-            File.WriteAllText(SettingsPath, json);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"保存设置失败: {ex.Message}");
+                var options = new JsonSerializerOptions { WriteIndented = true };
+                var json = JsonSerializer.Serialize(_settings, options);
+                File.WriteAllText(SettingsPath, json);
+                System.Diagnostics.Debug.WriteLine("Settings saved to file");
+
+                // 手动触发配置变更事件（文件监视器会跳过我们自己保存的文件）
+                Task.Run(async () =>
+                {
+                    // 延迟触发，让文件写入完成
+                    await Task.Delay(100);
+                    SettingsChanged?.Invoke(this, EventArgs.Empty);
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"保存设置失败: {ex.Message}");
+            }
+            finally
+            {
+                // 延迟重置保存标志，确保文件系统事件不会立即触发重新加载
+                Task.Run(async () =>
+                {
+                    await Task.Delay(1000);
+                    _isSaving = false;
+                });
+            }
         }
     }
 
@@ -101,7 +219,7 @@ public class SettingsService
             {
                 var json = File.ReadAllText(UsagePath);
                 _usage = JsonSerializer.Deserialize<DailyUsageRecord>(json) ?? DailyUsageRecord.GetToday();
-                
+
                 // 如果是新的日期，重置记录
                 if (_usage.Date != DateOnly.FromDateTime(DateTime.Today))
                 {
@@ -148,7 +266,7 @@ public class SettingsService
     public void AddUsageSeconds(int seconds)
     {
         _usage.TotalSeconds += seconds;
-        _usage.IsOverLimit = _settings.EnableDailyLimit && 
+        _usage.IsOverLimit = _settings.EnableDailyLimit &&
                              _usage.TotalSeconds >= _settings.MaxDailyMinutes * 60;
         SaveUsage();
     }
@@ -242,5 +360,14 @@ public class SettingsService
         var hours = remaining / 60;
         var mins = remaining % 60;
         return $"{hours}小时{mins}分钟";
+    }
+
+    public void Dispose()
+    {
+        if (!_isDisposed)
+        {
+            _isDisposed = true;
+            _settingsWatcher?.Dispose();
+        }
     }
 }

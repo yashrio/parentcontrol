@@ -49,6 +49,24 @@ export const useAppStore = defineStore('app', () => {
   // 更新设备状态
   const updateDeviceStatus = (status: DeviceStatus) => {
     deviceStatus.value = status
+
+    // 如果更新的是当前选中设备，同步配置到配置表单
+    if (status.deviceId === selectedDeviceId.value) {
+      console.log('Selected device status updated, syncing config to form')
+      appConfig.value = {
+        ...appConfig.value,
+        maxDailyMinutes: status.maxDailyMinutes,
+        enableDailyLimit: status.enableDailyLimit,
+        enableTimeSlotLimit: status.enableTimeSlotLimit,
+        enableAppBlocking: status.enableAppBlocking,
+        monitorIntervalSeconds: status.monitorIntervalSeconds,
+        actionOnTimeLimit: status.actionOnTimeLimit,
+        timeLimitWarningSeconds: status.timeLimitWarningSeconds,
+        timeSlotsCount: status.timeSlotsCount,
+        blockedAppsCount: status.blockedAppsCount
+      }
+      saveConfig()
+    }
   }
 
   // 更新所有在线设备列表
@@ -118,6 +136,26 @@ export const useAppStore = defineStore('app', () => {
     appConfig.value.deviceId = deviceId
     saveConfig()
     console.log('Selected device:', deviceId)
+
+    // 同步选中设备的配置到配置表单
+    const selectedDevice = onlineDevices.value.find(d => d.deviceId === deviceId)
+    if (selectedDevice) {
+      console.log('Syncing device config to form:', selectedDevice)
+      appConfig.value = {
+        ...appConfig.value,
+        maxDailyMinutes: selectedDevice.maxDailyMinutes,
+        enableDailyLimit: selectedDevice.enableDailyLimit,
+        enableTimeSlotLimit: selectedDevice.enableTimeSlotLimit,
+        enableAppBlocking: selectedDevice.enableAppBlocking,
+        monitorIntervalSeconds: selectedDevice.monitorIntervalSeconds,
+        actionOnTimeLimit: selectedDevice.actionOnTimeLimit,
+        timeLimitWarningSeconds: selectedDevice.timeLimitWarningSeconds,
+        timeSlotsCount: selectedDevice.timeSlotsCount,
+        blockedAppsCount: selectedDevice.blockedAppsCount
+      }
+      saveConfig()
+      console.log('Config form updated with device settings')
+    }
   }
 
   // 初始化消息监听

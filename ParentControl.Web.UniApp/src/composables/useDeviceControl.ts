@@ -1,11 +1,13 @@
 import { computed } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { useWebSocket } from '@/services/websocket'
-import type { AppConfig, MessageType } from '@/types'
+import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
+import type { AppConfig } from '@/types'
 
 export function useDeviceControl() {
   const appStore = useAppStore()
   const ws = useWebSocket()
+  const deviceStatusRefresh = useDeviceStatusRefresh()
 
   // 连接状态文本
   const connectionStatusText = computed(() => {
@@ -56,7 +58,7 @@ export function useDeviceControl() {
   })
 
   // 刷新状态
-  const refreshStatus = () => {
+  const refreshStatus = async () => {
     if (!ws.isConnected.value) {
       uni.showToast({
         title: '未连接到服务器',
@@ -64,19 +66,54 @@ export function useDeviceControl() {
       })
       return false
     }
+
     uni.showToast({
       title: '刷新中...',
       icon: 'loading'
     })
-    // 状态由服务器自动推送
+
+    console.log('Refreshing device status...')
+
+    // 刷新所有在线设备列表
+    await deviceStatusRefresh.refreshAllDevices()
+
+    // 如果选中了设备，同步该设备的配置到表单
+    if (appStore.selectedDeviceId) {
+      const selectedDevice = appStore.onlineDevices.find(
+        d => d.deviceId === appStore.selectedDeviceId
+      )
+      if (selectedDevice) {
+        console.log('Syncing selected device config:', selectedDevice)
+        appStore.setSelectedDevice(selectedDevice.deviceId)
+      }
+    }
+
+    uni.hideToast()
+    uni.showToast({
+      title: '刷新完成',
+      icon: 'success',
+      duration: 1500
+    })
+
     return true
   }
 
   // 锁屏
   const lockScreen = () => {
+    const targetDeviceId = appStore.selectedDeviceId
+    console.log('lockScreen called, targetDeviceId:', targetDeviceId)
+
     if (!ws.isConnected.value) {
       uni.showToast({
         title: '未连接到服务器',
+        icon: 'none'
+      })
+      return false
+    }
+
+    if (!targetDeviceId) {
+      uni.showToast({
+        title: '未选择设备',
         icon: 'none'
       })
       return false
@@ -87,7 +124,7 @@ export function useDeviceControl() {
       content: '确定要立即锁屏吗？',
       success: (res) => {
         if (res.confirm) {
-          ws.sendLockScreen()
+          ws.sendLockScreen(targetDeviceId)
         }
       }
     })
@@ -95,9 +132,20 @@ export function useDeviceControl() {
 
   // 关机
   const shutdown = () => {
+    const targetDeviceId = appStore.selectedDeviceId
+    console.log('shutdown called, targetDeviceId:', targetDeviceId)
+
     if (!ws.isConnected.value) {
       uni.showToast({
         title: '未连接到服务器',
+        icon: 'none'
+      })
+      return false
+    }
+
+    if (!targetDeviceId) {
+      uni.showToast({
+        title: '未选择设备',
         icon: 'none'
       })
       return false
@@ -109,7 +157,7 @@ export function useDeviceControl() {
       confirmColor: '#ff4444',
       success: (res) => {
         if (res.confirm) {
-          ws.sendShutdown()
+          ws.sendShutdown(targetDeviceId)
         }
       }
     })
@@ -117,6 +165,8 @@ export function useDeviceControl() {
 
   // 保存配置
   const saveConfig = () => {
+    console.log('saveConfig called, connection status:', ws.isConnected.value)
+
     if (!ws.isConnected.value) {
       uni.showToast({
         title: '未连接到服务器',
@@ -125,8 +175,19 @@ export function useDeviceControl() {
       return false
     }
 
+    const targetDeviceId = appStore.selectedDeviceId
+    console.log('Target device ID:', targetDeviceId)
+
+    if (!targetDeviceId) {
+      uni.showToast({
+        title: '未选择设备',
+        icon: 'none'
+      })
+      return false
+    }
+
     const config: AppConfig = {
-      deviceId: appStore.appConfig.deviceId,
+      deviceId: targetDeviceId,
       maxDailyMinutes: appStore.appConfig.maxDailyMinutes,
       enableDailyLimit: appStore.appConfig.enableDailyLimit,
       enableTimeSlotLimit: appStore.appConfig.enableTimeSlotLimit,
@@ -138,7 +199,10 @@ export function useDeviceControl() {
       blockedAppsCount: appStore.appConfig.blockedAppsCount
     }
 
-    ws.sendConfig(config)
+    console.log('Sending config:', config)
+    const result = ws.sendConfig(config)
+    console.log('sendConfig result:', result)
+
     uni.showToast({
       title: '正在保存配置...',
       icon: 'loading'

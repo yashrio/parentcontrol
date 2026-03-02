@@ -241,10 +241,11 @@ class WebSocketService {
   }
 
   // 发送锁屏命令
-  sendLockScreen(): boolean {
+  sendLockScreen(targetDeviceId: string): boolean {
+    console.log('sendLockScreen called for device:', targetDeviceId)
     const command: CommandMessage = {
       type: 2, // Command
-      deviceId: this.deviceId,
+      deviceId: targetDeviceId,
       action: 0, // LockScreen
       data: null
     }
@@ -252,10 +253,11 @@ class WebSocketService {
   }
 
   // 发送关机命令
-  sendShutdown(): boolean {
+  sendShutdown(targetDeviceId: string): boolean {
+    console.log('sendShutdown called for device:', targetDeviceId)
     const command: CommandMessage = {
       type: 2, // Command
-      deviceId: this.deviceId,
+      deviceId: targetDeviceId,
       action: 1, // Shutdown
       data: null
     }
@@ -264,11 +266,18 @@ class WebSocketService {
 
   // 发送配置更新
   sendConfig(config: AppConfig): boolean {
-    const command: ConfigMessage = {
-      type: 3, // Config
-      deviceId: this.deviceId,
+    console.log('sendConfig called with config:', config)
+    // 使用 config.deviceId 作为目标设备ID（PC的deviceId）
+    const targetDeviceId = config.deviceId
+    console.log('Target deviceId from config:', targetDeviceId)
+
+    const command: CommandMessage = {
+      type: 2, // Command
+      deviceId: targetDeviceId,  // 目标设备ID（PC）
+      action: 2, // UpdateConfig
       data: config
     }
+    console.log('Sending command:', command)
     return this.send(command)
   }
 
@@ -299,8 +308,8 @@ export function useWebSocket() {
     send: (msg: Message) => webSocketService.send(msg),
     on: (type: MessageType, handler: (msg: any) => void) => webSocketService.on(type, handler),
     off: (type: MessageType, handler: (msg: any) => void) => webSocketService.off(type, handler),
-    sendLockScreen: () => webSocketService.sendLockScreen(),
-    sendShutdown: () => webSocketService.sendShutdown(),
+    sendLockScreen: (targetDeviceId: string) => webSocketService.sendLockScreen(targetDeviceId),
+    sendShutdown: (targetDeviceId: string) => webSocketService.sendShutdown(targetDeviceId),
     sendConfig: (config: AppConfig) => webSocketService.sendConfig(config)
   }
 }

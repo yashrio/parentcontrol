@@ -33,9 +33,18 @@ public class CommandHandler
 
     private void OnMessageReceived(object? sender, Message message)
     {
+        _logger.LogInformation($"OnMessageReceived called, message type: {message.Type}");
+
         if (message is CommandMessage commandMessage)
         {
+            _logger.LogInformation($"Received CommandMessage, Action: {commandMessage.Action}, DeviceId: {commandMessage.DeviceId}");
+            _logger.LogInformation($"Command data type: {commandMessage.Data?.GetType().Name ?? "null"}");
+            _logger.LogInformation($"Command data: {System.Text.Json.JsonSerializer.Serialize(commandMessage.Data)}");
             HandleCommand(commandMessage);
+        }
+        else
+        {
+            _logger.LogDebug($"Received non-command message: {message.Type}");
         }
     }
 

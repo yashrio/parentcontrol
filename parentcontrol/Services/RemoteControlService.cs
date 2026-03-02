@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using ParentControl.Client.Client.Services;
 using ParentControl.Shared.Protocol;
 using parentcontrol.Models;
+using System.Text.Json;
 
 namespace parentcontrol.Services;
 
@@ -144,9 +145,54 @@ public class RemoteControlService : IDisposable
         try
         {
             _logger.LogInformation("Updating configuration...");
+            _logger.LogInformation($"Config data type: {config.GetType().Name}");
+            _logger.LogInformation($"Config data: {System.Text.Json.JsonSerializer.Serialize(config)}");
 
-            if (config is AppSettings newSettings)
+            AppSettings? newSettings = null;
+
+            // 处理不同类型的配置数据
+            if (config is AppSettings settings)
             {
+                newSettings = settings;
+            }
+            else if (config is System.Text.Json.JsonElement jsonElement)
+            {
+                // 从 JsonElement 反序列化为 AppSettings
+                _logger.LogInformation($"Config is JsonElement, raw text: {jsonElement.GetRawText()}");
+                newSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(jsonElement.GetRawText(), new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+                _logger.LogInformation($"Deserialized from JsonElement: MonitorIntervalSeconds={newSettings?.MonitorIntervalSeconds}");
+            }
+            else if (config is string jsonString)
+            {
+                // 从 JSON 字符串反序列化
+                newSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(jsonString, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+                _logger.LogInformation($"Deserialized from string: MonitorIntervalSeconds={newSettings?.MonitorIntervalSeconds}");
+            }
+            else if (config != null)
+            {
+                // 尝试使用 JSON 序列化/反序列化来转换
+                var json = System.Text.Json.JsonSerializer.Serialize(config, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                });
+                _logger.LogInformation($"Serialized config to JSON: {json}");
+                newSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+                _logger.LogInformation($"Deserialized from object: MonitorIntervalSeconds={newSettings?.MonitorIntervalSeconds}");
+            }
+
+            if (newSettings != null)
+            {
+                _logger.LogInformation($"Deserialized settings: MaxDailyMinutes={newSettings.MaxDailyMinutes}, MonitorIntervalSeconds={newSettings.MonitorIntervalSeconds}");
+
                 // 更新设置
                 _settingsService.Settings.MaxDailyMinutes = newSettings.MaxDailyMinutes;
                 _settingsService.Settings.EnableDailyLimit = newSettings.EnableDailyLimit;
@@ -154,6 +200,9 @@ public class RemoteControlService : IDisposable
                 _settingsService.Settings.EnableAppBlocking = newSettings.EnableAppBlocking;
                 _settingsService.Settings.ActionOnTimeLimit = newSettings.ActionOnTimeLimit;
                 _settingsService.Settings.TimeLimitWarningSeconds = newSettings.TimeLimitWarningSeconds;
+                _settingsService.Settings.MonitorIntervalSeconds = newSettings.MonitorIntervalSeconds;
+
+                _logger.LogInformation($"Settings updated in memory: MonitorIntervalSeconds={_settingsService.Settings.MonitorIntervalSeconds}");
 
                 // 更新时间段（如果提供）
                 if (newSettings.AllowedTimeSlots.Count > 0)
@@ -179,10 +228,13 @@ public class RemoteControlService : IDisposable
                 _settingsService.SaveSettings();
 
                 _logger.LogInformation("Configuration updated successfully");
+                _logger.LogInformation($"New MaxDailyMinutes: {_settingsService.Settings.MaxDailyMinutes}");
+                _logger.LogInformation($"New EnableDailyLimit: {_settingsService.Settings.EnableDailyLimit}");
+                _logger.LogInformation($"New MonitorIntervalSeconds: {_settingsService.Settings.MonitorIntervalSeconds}");
             }
             else
             {
-                _logger.LogWarning($"Invalid config type: {config.GetType().Name}");
+                _logger.LogWarning("Failed to deserialize config data");
             }
         }
         catch (Exception ex)

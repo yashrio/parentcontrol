@@ -30,7 +30,22 @@ export function useDeviceStatusRefresh() {
       
       // 更新store中的设备列表
       appStore.updateOnlineDevices(filteredDevices)
-      
+
+      // 如果有选中的设备，同步其配置到配置表单
+      if (appStore.selectedDeviceId) {
+        const selectedDevice = filteredDevices.find(d => d.deviceId === appStore.selectedDeviceId)
+        if (selectedDevice) {
+          console.log('Refreshing config for selected device:', selectedDevice.deviceId)
+          appStore.setSelectedDevice(selectedDevice.deviceId)
+        }
+      }
+
+      // 如果没有选中的设备，自动选择第一个
+      if (filteredDevices.length > 0 && !appStore.selectedDeviceId) {
+        console.log('Auto-selecting first device:', filteredDevices[0].deviceId)
+        appStore.setSelectedDevice(filteredDevices[0].deviceId)
+      }
+
       // 存储到本地存储
       uni.setStorageSync('onlineDevices', filteredDevices)
       

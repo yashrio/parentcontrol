@@ -32,7 +32,6 @@ const handleEnableDailyLimitChange = (e: any) => {
         <text class="text-sm font-medium text-gray-700">每日时长限制</text>
         <view class="flex items-center gap-3">
           <input
-            class="flex-1 px-4 py-3 border-2 border-gray-200 rounded-lg text-gray-800 focus:border-indigo-500 focus:outline-none"
             type="number"
             :value="appStore.appConfig.maxDailyMinutes"
             @input="handleMaxDailyMinutesChange"
@@ -56,7 +55,6 @@ const handleEnableDailyLimitChange = (e: any) => {
         <text class="text-sm font-medium text-gray-700">监控间隔</text>
         <view class="flex items-center gap-3">
           <input
-            class="flex-1 px-4 py-3 border-2 border-gray-200 rounded-lg text-gray-800 focus:border-indigo-500 focus:outline-none"
             type="number"
             :value="appStore.appConfig.monitorIntervalSeconds"
             @input="handleMonitorIntervalChange"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, computed } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { useWebSocket } from '@/services/websocket'
 import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
@@ -13,21 +13,24 @@ const appStore = useAppStore()
 const ws = useWebSocket()
 const deviceStatusRefresh = useDeviceStatusRefresh()
 
+// 是否已选择设备
+const hasSelectedDevice = computed(() => !!appStore.selectedDeviceId)
+
 onMounted(() => {
   console.log('ParentControl H5 页面加载')
-  
+
   // 加载保存的配置
   appStore.loadConfig()
-  
+
   // 连接 WebSocket
   ws.connect()
-  
+
   // 初始化消息监听
   appStore.initializeMessageListeners()
-  
+
   // 刷新所有在线设备
   deviceStatusRefresh.refreshAllDevices()
-  
+
   // 开始设备状态自动刷新（每5秒）
   deviceStatusRefresh.startAutoRefresh('', 5)
 })
@@ -56,14 +59,24 @@ onUnmounted(() => {
       <!-- 在线设备列表 -->
       <DeviceList />
 
-      <!-- 当前选中的设备状态 -->
-      <DeviceStatus />
+      <!-- 未选择设备提示 -->
+      <view v-if="!hasSelectedDevice" class="bg-white/90 rounded-2xl p-8 shadow-lg text-center">
+        <text class="text-4xl mb-4 block">📱</text>
+        <text class="text-lg font-semibold text-gray-700 block mb-2">请选择设备</text>
+        <text class="text-sm text-gray-500 block">从上方设备列表中选择一个设备以查看状态和执行远程控制</text>
+      </view>
 
-      <!-- 快速操作 -->
-      <QuickActions />
+      <!-- 已选择设备后显示控制面板 -->
+      <template v-else>
+        <!-- 当前选中的设备状态 -->
+        <DeviceStatus />
 
-      <!-- 配置管理 -->
-      <ConfigForm />
+        <!-- 快速操作 -->
+        <QuickActions />
+
+        <!-- 配置管理 -->
+        <ConfigForm />
+      </template>
     </view>
   </view>
 </template>

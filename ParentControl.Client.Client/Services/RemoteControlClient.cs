@@ -170,18 +170,45 @@ public class RemoteControlClient : IDisposable
 
                 var messageBytes = buffer.Take(result.Count).ToArray();
                 var messageJson = Encoding.UTF8.GetString(messageBytes);
-                
-                _logger.LogDebug($"Received message: {messageJson}");
 
-                // 解析并触发消息事件
-                var message = JsonSerializer.Deserialize<Message>(messageJson, new JsonSerializerOptions
+                _logger.LogInformation($"[RemoteControlClient] Received raw message: {messageJson}");
+
+                // 先解析为基类获取消息类型
+                _logger.LogInformation($"[RemoteControlClient] Parsing message type...");
+                var baseMessage = JsonSerializer.Deserialize<Message>(messageJson, new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true
                 });
 
+                if (baseMessage == null)
+                {
+                    _logger.LogWarning("[RemoteControlClient] Failed to parse base message");
+                    continue;
+                }
+
+                _logger.LogInformation($"[RemoteControlClient] Message type: {baseMessage.Type} ({(int)baseMessage.Type})");
+
+                // 根据类型反序列化为具体类型
+                Message? message = baseMessage.Type switch
+                {
+                    MessageType.Heartbeat => JsonSerializer.Deserialize<HeartbeatMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
+                    MessageType.Status => JsonSerializer.Deserialize<StatusMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
+                    MessageType.Command => JsonSerializer.Deserialize<CommandMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
+                    MessageType.Config => JsonSerializer.Deserialize<ConfigMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
+                    MessageType.Response => JsonSerializer.Deserialize<ResponseMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
+                    _ => null
+                };
+
                 if (message != null)
                 {
+                    _logger.LogInformation($"[RemoteControlClient] Message deserialized successfully, concrete type: {message.GetType().Name}");
+                    _logger.LogInformation($"[RemoteControlClient] Invoking MessageReceived event...");
                     MessageReceived?.Invoke(this, message);
+                    _logger.LogInformation($"[RemoteControlClient] MessageReceived event invoked");
+                }
+                else
+                {
+                    _logger.LogWarning($"[RemoteControlClient] Failed to deserialize message for type: {baseMessage.Type}");
                 }
             }
             catch (OperationCanceledException)
