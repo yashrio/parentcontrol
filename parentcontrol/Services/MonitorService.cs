@@ -14,6 +14,7 @@ public class MonitorService : IDisposable
     private readonly SessionNotificationWindow _sessionWindow;
     private bool _isRunning;
     private bool _isLocked;
+    private bool _isSessionLocked;  // Windows 会话是否被锁定（用户手动锁屏）
     private bool _warningShown;
     private bool _isActionExecuted;
     private DateTime _lastCheckTime;
@@ -43,6 +44,11 @@ public class MonitorService : IDisposable
     public event EventHandler<TimeLimitWarningEventArgs>? TimeLimitWarning;
 
     /// <summary>
+    /// 当锁定解除时触发（如用户增加时长限制后）
+    /// </summary>
+    public event EventHandler? LockReleased;
+
+    /// <summary>
     /// 是否已锁定
     /// </summary>
     public bool IsLocked => _isLocked;
@@ -59,7 +65,7 @@ public class MonitorService : IDisposable
         _monitorTimer.Tick += OnMonitorTick;
         _lastCheckTime = DateTime.Now;
         _warningShown = false;
-        _sessionWindow = new SessionNotificationWindow(OnSessionUnlock);
+        _sessionWindow = new SessionNotificationWindow(OnSessionUnlock, OnSessionLock);
 
         // 订阅配置变更事件
         _settingsService.SettingsChanged += OnSettingsChanged;
@@ -192,6 +198,8 @@ public class MonitorService : IDisposable
         {
             _isLocked = false;
             _isActionExecuted = false;
+            // 触发锁定解除事件
+            LockReleased?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -221,6 +229,12 @@ public class MonitorService : IDisposable
         var now = DateTime.Now;
         var elapsed = (int)(now - _lastCheckTime).TotalSeconds;
         _lastCheckTime = now;
+
+        // 如果处于锁屏状态，不积累时长
+        if (_isLocked || _isSessionLocked)
+        {
+            return;
+        }
 
         // 检查日期变化，重置使用记录
         var currentUsage = _settingsService.Usage;
@@ -367,6 +381,13 @@ public class MonitorService : IDisposable
         _sessionWindow?.Dispose();
     }
 
+    private void OnSessionLock()
+    {
+        _isSessionLocked = true;
+        // 重置 _lastCheckTime 以避免解锁时计算锁屏期间的时间
+        _lastCheckTime = DateTime.Now;
+    }
+
     private void OnSessionUnlock()
     {
         if (!_isRunning)
@@ -374,7 +395,8 @@ public class MonitorService : IDisposable
             return;
         }
 
-        _lastCheckTime = DateTime.Now;
+        _isSessionLocked = false;
+        _lastCheckTime = DateTime.Now;  // 防止解锁后计算锁屏期间的时间
 
         // 先检查日期变化，重置使用记录
         var currentUsage = _settingsService.Usage;
@@ -437,6 +459,7 @@ public class MonitorService : IDisposable
         private const int WTS_SESSION_UNLOCK = 0x8;
         private const int NOTIFY_FOR_THIS_SESSION = 0;
         private readonly Action _onUnlock;
+        private readonly Action _onLock;
         private bool _isDisposed;
 
         [DllImport("wtsapi32.dll")]
@@ -445,9 +468,10 @@ public class MonitorService : IDisposable
         [DllImport("wtsapi32.dll")]
         private static extern bool WTSUnRegisterSessionNotification(IntPtr hWnd);
 
-        public SessionNotificationWindow(Action onUnlock)
+        public SessionNotificationWindow(Action onUnlock, Action onLock)
         {
             _onUnlock = onUnlock;
+            _onLock = onLock;
             var cp = new CreateParams();
             CreateHandle(cp);
             WTSRegisterSessionNotification(Handle, NOTIFY_FOR_THIS_SESSION);
@@ -459,7 +483,11 @@ public class MonitorService : IDisposable
 
             if (m.Msg == WM_WTSSESSION_CHANGE)
             {
-                if (m.WParam.ToInt32() == WTS_SESSION_UNLOCK)
+                if (m.WParam.ToInt32() == WTS_SESSION_LOCK)
+                {
+                    _onLock?.Invoke();
+                }
+                else if (m.WParam.ToInt32() == WTS_SESSION_UNLOCK)
                 {
                     _onUnlock?.Invoke();
                 }

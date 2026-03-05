@@ -40,6 +40,7 @@ public class MainForm : Form
         _monitorService.AppBlocked += OnAppBlocked;
         _monitorService.UsageUpdated += OnUsageUpdated;
         _monitorService.TimeLimitWarning += OnTimeLimitWarning;
+        _monitorService.LockReleased += OnLockReleased;
 
         // 启动监控
         _monitorService.Start();
@@ -240,6 +241,19 @@ public class MainForm : Form
 
         // 显示倒计时警告窗体
         TimeLimitWarningForm.ShowWarning(e.Action, e.RemainingSeconds);
+    }
+
+    private void OnLockReleased(object? sender, EventArgs e)
+    {
+        if (InvokeRequired)
+        {
+            Invoke(() => OnLockReleased(sender, e));
+            return;
+        }
+
+        // 锁定已解除，显示提示
+        _notifyIcon?.ShowBalloonTip(3000, "家长控制", "限制已解除，可以继续使用电脑", ToolTipIcon.Info);
+        UpdateNotifyIconText();
     }
 
     private void ShowLockScreen(string message)
