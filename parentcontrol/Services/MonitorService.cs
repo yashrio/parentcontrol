@@ -10,6 +10,7 @@ namespace parentcontrol.Services;
 public class MonitorService : IDisposable
 {
     private readonly SettingsService _settingsService;
+    private readonly AppTrackerService? _appTrackerService;
     private readonly System.Windows.Forms.Timer _monitorTimer;
     private readonly SessionNotificationWindow _sessionWindow;
     private bool _isRunning;
@@ -58,9 +59,10 @@ public class MonitorService : IDisposable
     /// </summary>
     public bool WarningShown => _warningShown;
 
-    public MonitorService(SettingsService settingsService)
+    public MonitorService(SettingsService settingsService, AppTrackerService? appTrackerService = null)
     {
         _settingsService = settingsService;
+        _appTrackerService = appTrackerService;
         _monitorTimer = new System.Windows.Forms.Timer();
         _monitorTimer.Tick += OnMonitorTick;
         _lastCheckTime = DateTime.Now;
@@ -94,6 +96,9 @@ public class MonitorService : IDisposable
         _lastCheckTime = DateTime.Now;
         _monitorTimer.Interval = _settingsService.Settings.MonitorIntervalSeconds * 1000;
         _monitorTimer.Start();
+
+        // 启动应用跟踪服务
+        _appTrackerService?.Start();
 
         // 启动时先检查日期变化，重置使用记录
         var currentUsage = _settingsService.Usage;
@@ -136,6 +141,7 @@ public class MonitorService : IDisposable
     {
         _isRunning = false;
         _monitorTimer.Stop();
+        _appTrackerService?.Stop();
     }
 
     /// <summary>
@@ -379,6 +385,7 @@ public class MonitorService : IDisposable
         _settingsService.SettingsChanged -= OnSettingsChanged;
         _monitorTimer.Dispose();
         _sessionWindow?.Dispose();
+        _appTrackerService?.Dispose();
     }
 
     private void OnSessionLock()

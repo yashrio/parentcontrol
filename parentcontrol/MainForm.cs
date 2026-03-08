@@ -86,6 +86,11 @@ public class MainForm : Form
         settingsItem.Click += OnSettingsClick;
         _contextMenu.Items.Add(settingsItem);
 
+        // 应用使用统计
+        var appUsageItem = new ToolStripMenuItem("应用使用统计...");
+        appUsageItem.Click += OnAppUsageClick;
+        _contextMenu.Items.Add(appUsageItem);
+
         // 重新启用限制（需要密码）
         var resetLimitItem = new ToolStripMenuItem("重新启用限制...");
         resetLimitItem.Click += OnResetLimitClick;
@@ -168,6 +173,13 @@ public class MainForm : Form
             settingsForm.ShowDialog(this);
             UpdateNotifyIconText();
         }
+    }
+
+    private void OnAppUsageClick(object? sender, EventArgs e)
+    {
+        // 不需要密码，直接打开应用使用统计
+        using var appUsageForm = new AppUsageForm(_settingsService);
+        appUsageForm.ShowDialog(this);
     }
 
     private void OnExitClick(object? sender, EventArgs e)

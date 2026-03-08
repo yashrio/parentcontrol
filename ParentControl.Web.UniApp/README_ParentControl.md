@@ -86,21 +86,25 @@ src/
 ## 核心功能
 
 ### 1. 设备状态显示
+
 - 实时显示设备在线/离线状态
 - 显示今日使用时间和剩余时间
 - 显示设备锁定状态
 
 ### 2. 快速操作
+
 - 立即锁屏
 - 立即关机
 
 ### 3. 配置管理
+
 - 每日时长限制设置
 - 启用/禁用每日时长限制
 - 监控间隔设置
 - 超时动作选择（锁屏/关机）
 
 ### 4. WebSocket 通信
+
 - 自动连接
 - 自动重连（5秒延迟）
 - 心跳保持（30秒间隔）
@@ -113,6 +117,7 @@ src/
 默认服务器地址：`ws://localhost:5000`
 
 如需修改服务器地址，可在应用首次启动时通过本地存储设置：
+
 ```typescript
 uni.setStorageSync('serverUrl', 'ws://your-server.com:5000')
 ```
@@ -127,11 +132,11 @@ uni.setStorageSync('serverUrl', 'ws://your-server.com:5000')
 
 ```typescript
 enum MessageType {
-  Heartbeat = 0,   // 心跳
-  Status = 1,       // 状态
-  Command = 2,      // 命令
-  Config = 3,       // 配置
-  Response = 4      // 响应
+  Heartbeat = 0, // 心跳
+  Status = 1, // 状态
+  Command = 2, // 命令
+  Config = 3, // 配置
+  Response = 4 // 响应
 }
 ```
 
@@ -139,10 +144,10 @@ enum MessageType {
 
 ```typescript
 enum RemoteActionType {
-  LockScreen = 0,    // 锁屏
-  Shutdown = 1,      // 关机
-  UpdateConfig = 2,   // 更新配置
-  None = 3          // 无动作
+  LockScreen = 0, // 锁屏
+  Shutdown = 1, // 关机
+  UpdateConfig = 2, // 更新配置
+  None = 3 // 无动作
 }
 ```
 

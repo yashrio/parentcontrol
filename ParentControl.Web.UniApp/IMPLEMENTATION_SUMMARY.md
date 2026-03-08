@@ -9,12 +9,14 @@
 ### ✅ 核心功能（100% 完成）
 
 #### 1. 项目结构
+
 - ✅ 基于 uni-app-vite-vue3-tailwind-vscode-template 模板
 - ✅ TypeScript 类型安全
 - ✅ Pinia 状态管理
 - ✅ Vue 3 Composition API
 
 #### 2. WebSocket 服务
+
 - ✅ 使用 uni.connectSocket API
 - ✅ 自动连接/重连机制（5秒延迟）
 - ✅ 心跳保持（30秒间隔）
@@ -22,6 +24,7 @@
 - ✅ 设备 ID 和 Token 自动生成
 
 #### 3. Pinia Store
+
 - ✅ 设备状态管理
 - ✅ 应用配置管理
 - ✅ 本地存储持久化
@@ -29,6 +32,7 @@
 - ✅ 时间格式化工具
 
 #### 4. Composables
+
 - ✅ useDeviceControl - 设备控制逻辑
 - ✅ 连接状态计算属性
 - ✅ 锁屏/关机/保存配置方法
@@ -37,18 +41,21 @@
 #### 5. 页面和组件
 
 **主页面** (`pages/index/index.vue`)
+
 - ✅ 设备状态展示区
 - ✅ 快速操作区
 - ✅ 配置管理区
 - ✅ 连接状态显示
 
 **组件**
+
 - ✅ `ConnectionStatus.vue` - 连接状态显示
 - ✅ `DeviceStatus.vue` - 设备详细信息
 - ✅ `QuickActions.vue` - 快速操作按钮
 - ✅ `ConfigForm.vue` - 配置表单
 
 #### 6. 类型定义 (`types/index.ts`)
+
 - ✅ MessageType 枚举
 - ✅ RemoteActionType 枚举
 - ✅ Message 接口体系
@@ -56,6 +63,7 @@
 - ✅ AppConfig 接口
 
 #### 7. 配置文件
+
 - ✅ `pages.json` - 页面路由配置
 - ✅ `manifest.json` - 应用配置
 - ✅ H5 端口配置（localhost:8080）
@@ -98,29 +106,29 @@ ParentControl.Web.UniApp/
 
 ## 技术栈
 
-| 技术 | 版本 | 说明 |
-|------|------|------|
-| uni-app | 3.0.0 | 跨平台框架 |
-| Vue | 3.4.21 | 前端框架 |
-| Vite | 5.2.8 | 构建工具 |
-| TailwindCSS | 3.4.19 | CSS 框架 |
-| Pinia | 2.2.4 | 状态管理 |
-| TypeScript | 5.9.3 | 类型系统 |
+| 技术        | 版本   | 说明       |
+| ----------- | ------ | ---------- |
+| uni-app     | 3.0.0  | 跨平台框架 |
+| Vue         | 3.4.21 | 前端框架   |
+| Vite        | 5.2.8  | 构建工具   |
+| TailwindCSS | 3.4.19 | CSS 框架   |
+| Pinia       | 2.2.4  | 状态管理   |
+| TypeScript  | 5.9.3  | 类型系统   |
 
 ## 核心功能对比
 
 ### uni-app 版本 vs 原生 HTML 版本
 
-| 功能 | 原生 HTML | uni-app 版本 |
-|------|---------|--------------|
-| 框架 | 原生 JS | Vue 3 Composition API |
-| 状态管理 | 无 | Pinia |
-| 类型安全 | 无 | TypeScript |
-| 样式系统 | 自定义 CSS | TailwindCSS |
-| 响应式 | 手动媒体查询 | Tailwind 响应式类 |
-| 组件化 | 无 | Vue 组件系统 |
-| 跨平台 | 仅 H5 | H5 + 小程序 + APP |
-| 开发体验 | 普通 | 优秀（热更新、智能提示）|
+| 功能     | 原生 HTML    | uni-app 版本             |
+| -------- | ------------ | ------------------------ |
+| 框架     | 原生 JS      | Vue 3 Composition API    |
+| 状态管理 | 无           | Pinia                    |
+| 类型安全 | 无           | TypeScript               |
+| 样式系统 | 自定义 CSS   | TailwindCSS              |
+| 响应式   | 手动媒体查询 | Tailwind 响应式类        |
+| 组件化   | 无           | Vue 组件系统             |
+| 跨平台   | 仅 H5        | H5 + 小程序 + APP        |
+| 开发体验 | 普通         | 优秀（热更新、智能提示） |
 
 ## 使用方法
 
@@ -152,17 +160,20 @@ pnpm build:h5
 ## 功能特性
 
 ### 1. 设备状态显示
+
 - 实时显示连接状态（在线/离线/连接中/错误）
 - 今日使用时间（格式化为易读文本）
 - 剩余时间（已锁定时显示"已锁定"）
 - 动态图标指示状态
 
 ### 2. 快速操作
+
 - **立即锁屏** - 红色渐变按钮
 - **立即关机** - 橙色渐变按钮
 - 操作前二次确认
 
 ### 3. 配置管理
+
 - 每日时长限制（数字输入框）
 - 启用/禁用开关
 - 监控间隔（秒）
@@ -170,6 +181,7 @@ pnpm build:h5
 - 配置自动保存到本地存储
 
 ### 4. WebSocket 通信
+
 - 自动连接服务器
 - 自动重连（5秒延迟）
 - 心跳保持（30秒间隔）
@@ -195,7 +207,7 @@ uni.connectSocket({
 // 发送锁屏命令
 const command: CommandMessage = {
   type: MessageType.Command,
-  deviceId: deviceId,
+  deviceId,
   action: RemoteActionType.LockScreen,
   data: null
 }

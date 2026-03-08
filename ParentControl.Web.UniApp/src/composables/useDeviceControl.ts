@@ -1,8 +1,8 @@
-import { computed } from 'vue'
-import { useAppStore } from '@/stores/app'
-import { useWebSocket } from '@/services/websocket'
-import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
 import type { AppConfig } from '@/types'
+import { computed } from 'vue'
+import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
+import { useWebSocket } from '@/services/websocket'
+import { useAppStore } from '@/stores/app'
 
 export function useDeviceControl() {
   const appStore = useAppStore()
@@ -62,14 +62,14 @@ export function useDeviceControl() {
     if (!ws.isConnected.value) {
       uni.showToast({
         title: '未连接到服务器',
-        icon: 'none'
+        icon: 'none',
       })
       return false
     }
 
     uni.showToast({
       title: '刷新中...',
-      icon: 'loading'
+      icon: 'loading',
     })
 
     console.log('Refreshing device status...')
@@ -80,7 +80,7 @@ export function useDeviceControl() {
     // 如果选中了设备，同步该设备的配置到表单
     if (appStore.selectedDeviceId) {
       const selectedDevice = appStore.onlineDevices.find(
-        d => d.deviceId === appStore.selectedDeviceId
+        d => d.deviceId === appStore.selectedDeviceId,
       )
       if (selectedDevice) {
         console.log('Syncing selected device config:', selectedDevice)
@@ -92,7 +92,7 @@ export function useDeviceControl() {
     uni.showToast({
       title: '刷新完成',
       icon: 'success',
-      duration: 1500
+      duration: 1500,
     })
 
     return true
@@ -106,7 +106,7 @@ export function useDeviceControl() {
     if (!ws.isConnected.value) {
       uni.showToast({
         title: '未连接到服务器',
-        icon: 'none'
+        icon: 'none',
       })
       return false
     }
@@ -114,7 +114,7 @@ export function useDeviceControl() {
     if (!targetDeviceId) {
       uni.showToast({
         title: '未选择设备',
-        icon: 'none'
+        icon: 'none',
       })
       return false
     }
@@ -126,7 +126,7 @@ export function useDeviceControl() {
         if (res.confirm) {
           ws.sendLockScreen(targetDeviceId)
         }
-      }
+      },
     })
   }
 
@@ -138,7 +138,7 @@ export function useDeviceControl() {
     if (!ws.isConnected.value) {
       uni.showToast({
         title: '未连接到服务器',
-        icon: 'none'
+        icon: 'none',
       })
       return false
     }
@@ -146,7 +146,7 @@ export function useDeviceControl() {
     if (!targetDeviceId) {
       uni.showToast({
         title: '未选择设备',
-        icon: 'none'
+        icon: 'none',
       })
       return false
     }
@@ -159,7 +159,7 @@ export function useDeviceControl() {
         if (res.confirm) {
           ws.sendShutdown(targetDeviceId)
         }
-      }
+      },
     })
   }
 
@@ -170,7 +170,7 @@ export function useDeviceControl() {
     if (!ws.isConnected.value) {
       uni.showToast({
         title: '未连接到服务器',
-        icon: 'none'
+        icon: 'none',
       })
       return false
     }
@@ -181,7 +181,7 @@ export function useDeviceControl() {
     if (!targetDeviceId) {
       uni.showToast({
         title: '未选择设备',
-        icon: 'none'
+        icon: 'none',
       })
       return false
     }
@@ -196,7 +196,7 @@ export function useDeviceControl() {
       actionOnTimeLimit: appStore.appConfig.actionOnTimeLimit,
       timeLimitWarningSeconds: appStore.appConfig.timeLimitWarningSeconds,
       timeSlotsCount: appStore.appConfig.timeSlotsCount,
-      blockedAppsCount: appStore.appConfig.blockedAppsCount
+      blockedAppsCount: appStore.appConfig.blockedAppsCount,
     }
 
     console.log('Sending config:', config)
@@ -205,7 +205,7 @@ export function useDeviceControl() {
 
     uni.showToast({
       title: '正在保存配置...',
-      icon: 'loading'
+      icon: 'loading',
     })
   }
 
@@ -216,6 +216,6 @@ export function useDeviceControl() {
     refreshStatus,
     lockScreen,
     shutdown,
-    saveConfig
+    saveConfig,
   }
 }

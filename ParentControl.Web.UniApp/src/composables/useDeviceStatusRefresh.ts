@@ -11,7 +11,7 @@ export function useDeviceStatusRefresh() {
   const refreshAllDevices = async () => {
     try {
       const response = await fetch(`${serverUrl.value}/api/devices/online-details`)
-      
+
       if (!response.ok) {
         console.error('Failed to fetch online devices:', response.status)
         return []
@@ -19,15 +19,15 @@ export function useDeviceStatusRefresh() {
 
       const devices = await response.json()
       console.log('Online devices:', devices)
-      
+
       // 获取当前设备ID，过滤掉自己
       const myDeviceId = uni.getStorageSync('deviceId')
       console.log('My deviceId:', myDeviceId)
-      
+
       // 过滤掉自己的设备
       const filteredDevices = (devices as any[]).filter(d => d.deviceId !== myDeviceId)
       console.log('Filtered devices (excluding self):', filteredDevices)
-      
+
       // 更新store中的设备列表
       appStore.updateOnlineDevices(filteredDevices)
 
@@ -48,9 +48,10 @@ export function useDeviceStatusRefresh() {
 
       // 存储到本地存储
       uni.setStorageSync('onlineDevices', filteredDevices)
-      
+
       return filteredDevices
-    } catch (error) {
+    }
+    catch (error) {
       console.error('Error refreshing all devices:', error)
       return []
     }
@@ -61,7 +62,8 @@ export function useDeviceStatusRefresh() {
     if (!deviceId || deviceId === '') {
       // 空deviceId表示刷新所有设备
       await refreshAllDevices()
-    } else {
+    }
+    else {
       await refreshAllDevices()
     }
   }
@@ -70,15 +72,15 @@ export function useDeviceStatusRefresh() {
   const startAutoRefresh = (deviceId: string = '', intervalSeconds: number = 5) => {
     // 停止旧的刷新
     stopAutoRefresh()
-    
+
     // 立即刷新一次
     refreshDeviceStatus(deviceId)
-    
+
     // 开始定期刷新
     refreshInterval.value = window.setInterval(() => {
       refreshDeviceStatus(deviceId)
     }, intervalSeconds * 1000) as unknown as number
-    
+
     console.log(`Started auto-refresh every ${intervalSeconds} seconds`)
   }
 
@@ -101,6 +103,6 @@ export function useDeviceStatusRefresh() {
     refreshAllDevices,
     startAutoRefresh,
     stopAutoRefresh,
-    cleanup
+    cleanup,
   }
 }

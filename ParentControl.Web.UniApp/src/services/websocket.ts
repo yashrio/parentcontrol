@@ -1,15 +1,12 @@
-import { ref, onUnmounted } from 'vue'
-import { ConnectionStatus } from '@/types'
 import type {
-  Message,
-  HeartbeatMessage,
-  CommandMessage,
-  ConfigMessage,
-  ResponseMessage,
-  StatusMessage,
   AppConfig,
-  MessageType
+  CommandMessage,
+  HeartbeatMessage,
+  Message,
+  MessageType,
 } from '@/types'
+import { onUnmounted, ref } from 'vue'
+import { ConnectionStatus } from '@/types'
 
 // WebSocket 服务类
 class WebSocketService {
@@ -38,10 +35,9 @@ class WebSocketService {
     return token
   }
 
-
   // 生成设备 ID
   private generateDeviceId(): string {
-    return 'PC-' + Date.now().toString(36).slice(-8).toUpperCase()
+    return `PC-${Date.now().toString(36).slice(-8).toUpperCase()}`
   }
 
   // 生成 Token（简化版）
@@ -96,7 +92,7 @@ class WebSocketService {
         this.startHeartbeat()
         uni.showToast({
           title: '已连接到服务器',
-          icon: 'success'
+          icon: 'success',
         })
       }
 
@@ -106,7 +102,8 @@ class WebSocketService {
           const message: Message = JSON.parse(event.data)
           console.log('Received message:', message)
           this.handleMessage(message)
-        } catch (error) {
+        }
+        catch (error) {
           console.error('Failed to parse message:', error)
         }
       }
@@ -128,8 +125,8 @@ class WebSocketService {
         this.stopHeartbeat()
         this.scheduleReconnect()
       }
-
-    } catch (error) {
+    }
+    catch (error) {
       console.error('Failed to create WebSocket:', error)
       this._connectionStatus.value = ConnectionStatus.Error
       this._isConnected.value = false
@@ -159,7 +156,7 @@ class WebSocketService {
       console.error('WebSocket not connected')
       uni.showToast({
         title: '未连接到服务器',
-        icon: 'none'
+        icon: 'none',
       })
       return false
     }
@@ -169,7 +166,8 @@ class WebSocketService {
       console.log('Sending message:', json)
       this.webSocket.send(json)
       return true
-    } catch (error) {
+    }
+    catch (error) {
       console.error('Failed to send message:', error)
       return false
     }
@@ -189,7 +187,7 @@ class WebSocketService {
     if (handlers) {
       const index = handlers.indexOf(handler)
       if (index > -1) {
-        handlers.splice(index,1)
+        handlers.splice(index, 1)
       }
     }
   }
@@ -206,7 +204,7 @@ class WebSocketService {
   private startHeartbeat() {
     this.heartbeatTimer = setInterval(() => {
       this.sendHeartbeat()
-    },30000) as unknown as number // 30秒一次
+    }, 30000) as unknown as number // 30秒一次
   }
 
   // 停止心跳
@@ -221,7 +219,7 @@ class WebSocketService {
   private sendHeartbeat() {
     const heartbeat: HeartbeatMessage = {
       type: 0, // Heartbeat
-      deviceId: this.deviceId
+      deviceId: this.deviceId,
     }
     this.send(heartbeat)
   }
@@ -247,7 +245,7 @@ class WebSocketService {
       type: 2, // Command
       deviceId: targetDeviceId,
       action: 0, // LockScreen
-      data: null
+      data: null,
     }
     return this.send(command)
   }
@@ -259,7 +257,7 @@ class WebSocketService {
       type: 2, // Command
       deviceId: targetDeviceId,
       action: 1, // Shutdown
-      data: null
+      data: null,
     }
     return this.send(command)
   }
@@ -273,9 +271,9 @@ class WebSocketService {
 
     const command: CommandMessage = {
       type: 2, // Command
-      deviceId: targetDeviceId,  // 目标设备ID（PC）
+      deviceId: targetDeviceId, // 目标设备ID（PC）
       action: 2, // UpdateConfig
-      data: config
+      data: config,
     }
     console.log('Sending command:', command)
     return this.send(command)
@@ -310,6 +308,6 @@ export function useWebSocket() {
     off: (type: MessageType, handler: (msg: any) => void) => webSocketService.off(type, handler),
     sendLockScreen: (targetDeviceId: string) => webSocketService.sendLockScreen(targetDeviceId),
     sendShutdown: (targetDeviceId: string) => webSocketService.sendShutdown(targetDeviceId),
-    sendConfig: (config: AppConfig) => webSocketService.sendConfig(config)
+    sendConfig: (config: AppConfig) => webSocketService.sendConfig(config),
   }
 }

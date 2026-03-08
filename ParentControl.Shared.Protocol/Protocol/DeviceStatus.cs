@@ -118,4 +118,18 @@ public class DeviceStatus
     public int TimeLimitWarningSeconds { get; set; }
     public int TimeSlotsCount { get; set; }
     public int BlockedAppsCount { get; set; }
+
+    // 应用使用统计
+    public List<AppUsageInfo>? AppUsages { get; set; }
+}
+
+/// <summary>
+/// 应用使用信息（用于传输）
+/// </summary>
+public class AppUsageInfo
+{
+    public string AppName { get; set; } = string.Empty;
+    public string ProcessName { get; set; } = string.Empty;
+    public int TotalSeconds { get; set; }
+    public bool IsActive { get; set; }
 }

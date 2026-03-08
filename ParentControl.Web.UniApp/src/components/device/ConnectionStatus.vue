@@ -55,7 +55,7 @@ const statusIcon = computed(() => {
     <text class="text-2xl">{{ statusIcon }}</text>
     <view class="flex flex-col">
       <text class="text-sm font-medium text-white">连接状态</text>
-      <text :class="['text-xs', statusColor]">{{ statusText }}</text>
+      <text class="text-xs" :class="[statusColor]">{{ statusText }}</text>
     </view>
   </view>
 </template>

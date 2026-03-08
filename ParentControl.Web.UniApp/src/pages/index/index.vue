@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed } from 'vue'
-import { useAppStore } from '@/stores/app'
-import { useWebSocket } from '@/services/websocket'
-import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
-import DeviceStatus from '@/components/device/DeviceStatus.vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import QuickActions from '@/components/actions/QuickActions.vue'
 import ConfigForm from '@/components/config/ConfigForm.vue'
+import AppUsageList from '@/components/device/AppUsageList.vue'
 import ConnectionStatus from '@/components/device/ConnectionStatus.vue'
 import DeviceList from '@/components/device/DeviceList.vue'
+import DeviceStatus from '@/components/device/DeviceStatus.vue'
+import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
+import { useWebSocket } from '@/services/websocket'
+import { useAppStore } from '@/stores/app'
 
 const appStore = useAppStore()
 const ws = useWebSocket()
@@ -44,32 +45,39 @@ onUnmounted(() => {
 <template>
   <view class="min-h-screen bg-gradient-to-br from-indigo-500 to-purple-600">
     <!-- 头部 -->
-    <view class="bg-white/10 backdrop-blur-md px-4 py-4">
+    <view class="bg-white/10 px-4 py-4 backdrop-blur-md">
       <view class="flex items-center justify-between">
         <view>
           <text class="text-2xl font-bold text-white">家长控制</text>
-          <text class="block text-sm text-white/80 mt-1">远程管理控制台</text>
+          <text class="mt-1 block text-sm text-white/80">远程管理控制台</text>
         </view>
         <ConnectionStatus />
       </view>
     </view>
 
     <!-- 主内容 -->
-    <view class="px-4 py-6 space-y-6 pb-10">
+    <view class="space-y-6 px-4 py-6 pb-10">
       <!-- 在线设备列表 -->
       <DeviceList />
 
       <!-- 未选择设备提示 -->
-      <view v-if="!hasSelectedDevice" class="bg-white/90 rounded-2xl p-8 shadow-lg text-center">
-        <text class="text-4xl mb-4 block">📱</text>
-        <text class="text-lg font-semibold text-gray-700 block mb-2">请选择设备</text>
-        <text class="text-sm text-gray-500 block">从上方设备列表中选择一个设备以查看状态和执行远程控制</text>
+      <view
+        v-if="!hasSelectedDevice" class="
+          rounded-2xl bg-white/90 p-8 text-center shadow-lg
+        "
+      >
+        <text class="mb-4 block text-4xl">📱</text>
+        <text class="mb-2 block text-lg font-semibold text-gray-700">请选择设备</text>
+        <text class="block text-sm text-gray-500">从上方设备列表中选择一个设备以查看状态和执行远程控制</text>
       </view>
 
       <!-- 已选择设备后显示控制面板 -->
       <template v-else>
         <!-- 当前选中的设备状态 -->
         <DeviceStatus />
+
+        <!-- 应用使用统计 -->
+        <AppUsageList />
 
         <!-- 快速操作 -->
         <QuickActions />

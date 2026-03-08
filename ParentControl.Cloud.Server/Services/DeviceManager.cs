@@ -42,6 +42,9 @@ public class DeviceManager
             existing.TimeSlotsCount = status.TimeSlotsCount;
             existing.BlockedAppsCount = status.BlockedAppsCount;
 
+            // 更新应用使用统计
+            existing.AppUsages = status.AppUsages;
+
             return existing;
         });
 

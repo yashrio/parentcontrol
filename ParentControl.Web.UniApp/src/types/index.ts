@@ -4,7 +4,7 @@ export enum MessageType {
   Status = 1,
   Command = 2,
   Config = 3,
-  Response = 4
+  Response = 4,
 }
 
 // 远程动作类型
@@ -12,7 +12,7 @@ export enum RemoteActionType {
   LockScreen = 0,
   Shutdown = 1,
   UpdateConfig = 2,
-  None = 3
+  None = 3,
 }
 
 // 连接状态
@@ -20,7 +20,7 @@ export enum ConnectionStatus {
   Disconnected = 'disconnected',
   Connecting = 'connecting',
   Connected = 'connected',
-  Error = 'error'
+  Error = 'error',
 }
 
 // 消息基类
@@ -31,6 +31,14 @@ export interface Message {
 // 心跳消息
 export interface HeartbeatMessage extends Message {
   deviceId: string
+}
+
+// 应用使用信息
+export interface AppUsageInfo {
+  appName: string
+  processName: string
+  totalSeconds: number
+  isActive: boolean
 }
 
 // 设备状态
@@ -51,6 +59,8 @@ export interface DeviceStatus {
   actionOnTimeLimit: RemoteActionType
   timeLimitWarningSeconds: number
   timeSlotsCount: number
+  blockedAppsCount: number
+  appUsages?: AppUsageInfo[]
 }
 
 // 状态消息

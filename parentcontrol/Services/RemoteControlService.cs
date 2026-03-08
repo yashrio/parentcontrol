@@ -121,7 +121,7 @@ public class RemoteControlService : IDisposable
             IsLocked = _monitorService.IsLocked,
             UsageSeconds = _settingsService.Usage.TotalSeconds,
             RemainingSeconds = _settingsService.GetRemainingMinutes() * 60,
-            
+
             // 配置摘要
             MaxDailyMinutes = _settingsService.Settings.MaxDailyMinutes,
             EnableDailyLimit = _settingsService.Settings.EnableDailyLimit,
@@ -131,7 +131,20 @@ public class RemoteControlService : IDisposable
             ActionOnTimeLimit = (RemoteActionType)_settingsService.Settings.ActionOnTimeLimit,
             TimeLimitWarningSeconds = _settingsService.Settings.TimeLimitWarningSeconds,
             TimeSlotsCount = _settingsService.Settings.AllowedTimeSlots.Count,
-            BlockedAppsCount = _settingsService.Settings.BlockedApps.Count(a => a.IsEnabled)
+            BlockedAppsCount = _settingsService.Settings.BlockedApps.Count(a => a.IsEnabled),
+
+            // 应用使用统计（只上报前10个应用）
+            AppUsages = _settingsService.Usage.AppUsages
+                .Select(a => new AppUsageInfo
+                {
+                    AppName = a.AppName,
+                    ProcessName = a.ProcessName,
+                    TotalSeconds = a.TotalSeconds,
+                    IsActive = a.IsActive
+                })
+                .OrderByDescending(a => a.TotalSeconds)
+                .Take(10)
+                .ToList()
         };
 
         return status;

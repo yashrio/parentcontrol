@@ -1,13 +1,13 @@
+import type { AppConfig, DeviceStatus } from '@/types'
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
-import { MessageType } from '@/types'
-import type { DeviceStatus, AppConfig, RemoteActionType } from '@/types'
+import { computed, ref } from 'vue'
 import { webSocketService } from '@/services/websocket'
+import { MessageType } from '@/types'
 
 export const useAppStore = defineStore('app', () => {
   // 设备状态
   const deviceStatus = ref<DeviceStatus | null>(null)
-  
+
   // 所有在线设备
   const onlineDevices = ref<DeviceStatus[]>([])
 
@@ -22,7 +22,7 @@ export const useAppStore = defineStore('app', () => {
     actionOnTimeLimit: 0,
     timeLimitWarningSeconds: 300,
     timeSlotsCount: 0,
-    blockedAppsCount: 0
+    blockedAppsCount: 0,
   })
 
   // 加载保存的配置
@@ -32,7 +32,8 @@ export const useAppStore = defineStore('app', () => {
       if (savedConfig) {
         appConfig.value = { ...appConfig.value, ...savedConfig }
       }
-    } catch (error) {
+    }
+    catch (error) {
       console.error('Failed to load config:', error)
     }
   }
@@ -41,7 +42,8 @@ export const useAppStore = defineStore('app', () => {
   const saveConfig = () => {
     try {
       uni.setStorageSync('appConfig', appConfig.value)
-    } catch (error) {
+    }
+    catch (error) {
       console.error('Failed to save config:', error)
     }
   }
@@ -63,7 +65,7 @@ export const useAppStore = defineStore('app', () => {
         actionOnTimeLimit: status.actionOnTimeLimit,
         timeLimitWarningSeconds: status.timeLimitWarningSeconds,
         timeSlotsCount: status.timeSlotsCount,
-        blockedAppsCount: status.blockedAppsCount
+        blockedAppsCount: status.blockedAppsCount,
       }
       saveConfig()
     }
@@ -83,8 +85,8 @@ export const useAppStore = defineStore('app', () => {
 
   // 格式化时间
   const formatTime = (seconds: number): string => {
-    if (seconds === null || seconds === undefined || seconds < 0) return '--'
-    if (seconds >= 2147483647) return '无限制'
+    if (seconds === null || seconds === undefined || seconds < 0) { return '--' }
+    if (seconds >= 2147483647) { return '无限制' }
 
     const hours = Math.floor(seconds / 3600)
     const minutes = Math.floor((seconds % 3600) / 60)
@@ -101,13 +103,13 @@ export const useAppStore = defineStore('app', () => {
 
   // 计算属性：使用时间
   const usageTime = computed(() => {
-    if (!deviceStatus.value) return '--'
+    if (!deviceStatus.value) { return '--' }
     return formatTime(deviceStatus.value.usageSeconds)
   })
 
   // 计算属性：剩余时间
   const remainingTime = computed(() => {
-    if (!deviceStatus.value) return '--'
+    if (!deviceStatus.value) { return '--' }
     return formatTime(deviceStatus.value.remainingSeconds)
   })
 
@@ -123,12 +125,12 @@ export const useAppStore = defineStore('app', () => {
 
   // 计算属性：最后在线时间
   const lastSeen = computed(() => {
-    if (!deviceStatus.value) return '--'
+    if (!deviceStatus.value) { return '--' }
     const date = new Date(deviceStatus.value.lastSeen)
     return date.toLocaleString('zh-CN')
   })
 
-  // 计算属性：选择的设备ID
+  // 计算属性：选择的设备ID（必须在setSelectedDevice之前定义）
   const selectedDeviceId = computed(() => appConfig.value.deviceId)
 
   // 设置选中的设备
@@ -151,7 +153,7 @@ export const useAppStore = defineStore('app', () => {
         actionOnTimeLimit: selectedDevice.actionOnTimeLimit,
         timeLimitWarningSeconds: selectedDevice.timeLimitWarningSeconds,
         timeSlotsCount: selectedDevice.timeSlotsCount,
-        blockedAppsCount: selectedDevice.blockedAppsCount
+        blockedAppsCount: selectedDevice.blockedAppsCount,
       }
       saveConfig()
       console.log('Config form updated with device settings')
@@ -173,7 +175,7 @@ export const useAppStore = defineStore('app', () => {
         updateConfig(msg.data)
         uni.showToast({
           title: '配置已更新',
-          icon: 'success'
+          icon: 'success',
         })
       }
     })
@@ -183,12 +185,13 @@ export const useAppStore = defineStore('app', () => {
       if (msg.success) {
         uni.showToast({
           title: msg.message || '操作成功',
-          icon: 'success'
+          icon: 'success',
         })
-      } else {
+      }
+      else {
         uni.showToast({
           title: msg.message || '操作失败',
-          icon: 'none'
+          icon: 'none',
         })
       }
     })
@@ -211,6 +214,6 @@ export const useAppStore = defineStore('app', () => {
     updateConfig,
     setSelectedDevice,
     formatTime,
-    initializeMessageListeners
+    initializeMessageListeners,
   }
 })

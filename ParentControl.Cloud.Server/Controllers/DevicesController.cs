@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using System.Linq;
 using ParentControl.Cloud.Server.Services;
-using ParentControl.Cloud.Server.Services;
 
 namespace ParentControl.Cloud.Server.Controllers;
 
@@ -63,8 +62,14 @@ public class DevicesController : ControllerBase
             enableDailyLimit = d.EnableDailyLimit,
             enableTimeSlotLimit = d.EnableTimeSlotLimit,
             enableAppBlocking = d.EnableAppBlocking,
+            monitorIntervalSeconds = d.MonitorIntervalSeconds,
+            actionOnTimeLimit = d.ActionOnTimeLimit,
+            timeLimitWarningSeconds = d.TimeLimitWarningSeconds,
+            timeSlotsCount = d.TimeSlotsCount,
+            blockedAppsCount = d.BlockedAppsCount,
             sessionStartTime = d.SessionStartTime?.ToString("o"),
-            blockCount = d.BlockCount
+            blockCount = d.BlockCount,
+            appUsages = d.AppUsages
         }));
     }
     /// <summary>

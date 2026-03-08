@@ -60,7 +60,8 @@ internal static class Program
 
             // 初始化服务
             var settingsService = new SettingsService();
-            var monitorService = new MonitorService(settingsService);
+            var appTrackerService = new AppTrackerService(settingsService);
+            var monitorService = new MonitorService(settingsService, appTrackerService);
 
             // 初始化远程控制服务
             RemoteControlService? remoteControlService = null;

@@ -1,11 +1,11 @@
 import { computed } from 'vue'
-import { useAppStore } from '@/stores/app'
-import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
 import { useDeviceControl } from '@/composables/useDeviceControl'
+import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
+import { useAppStore } from '@/stores/app'
 
 // 选中的设备状态管理
 export function useSelectedDevice() {
-const appStore = useAppStore()
+  const appStore = useAppStore()
   const { refreshDeviceStatus } = useDeviceStatusRefresh()
   const { lockScreen, shutdown } = useDeviceControl()
 
@@ -23,23 +23,23 @@ const appStore = useAppStore()
     if (!selectedDevice.value) {
       return { text: '未选择设备', color: 'text-gray-500', icon: '❓' }
     }
-    
+
     if (!selectedDevice.value.isOnline) {
       return { text: '离线', color: 'text-gray-500', icon: '🔴' }
     }
-    
+
     return { text: '在线', color: 'text-green-500', icon: '🟢' }
   })
 
   // 使用时间
   const usageTime = computed(() => {
-    if (!selectedDevice.value) return '--'
+    if (!selectedDevice.value) { return '--' }
     return `${Math.floor(selectedDevice.value.usageSeconds / 60)} 分钟`
   })
 
   // 剩余时间
   const remainingTime = computed(() => {
-    if (!selectedDevice.value) return '--'
+    if (!selectedDevice.value) { return '--' }
     return `${Math.floor(selectedDevice.value.remainingSeconds / 60)} 分钟`
   })
 
@@ -50,7 +50,7 @@ const appStore = useAppStore()
 
   // 最后在线时间
   const lastSeen = computed(() => {
-    if (!selectedDevice.value) return '--'
+    if (!selectedDevice.value) { return '--' }
     const date = new Date(selectedDevice.value.lastSeen)
     return date.toLocaleString('zh-CN')
   })
@@ -77,6 +77,6 @@ const appStore = useAppStore()
     setSelectedDevice,
     refreshDeviceStatus,
     lockScreen,
-    shutdown
+    shutdown,
   }
 }
