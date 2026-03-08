@@ -60,6 +60,7 @@ public class RemoteControlService : IDisposable
             onLockScreen: () => SystemActionService.LockScreen(),
             onShutdown: () => SystemActionService.Shutdown(),
             onUpdateConfig: OnUpdateConfig,
+            getUsageByDate: date => _settingsService.GetUsageByDate(date),
             loggerFactory.CreateLogger<ParentControl.Client.Client.Services.CommandHandler>());
 
         // 创建状态报告器

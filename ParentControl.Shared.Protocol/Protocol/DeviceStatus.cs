@@ -26,7 +26,11 @@ public enum MessageType
     /// <summary>
     /// 设备响应
     /// </summary>
-    Response
+    Response,
+    /// <summary>
+    /// 查询历史使用记录
+    /// </summary>
+    QueryHistory
 }
 
 /// <summary>
@@ -37,6 +41,7 @@ public enum RemoteActionType
     LockScreen,
     Shutdown,
     UpdateConfig,
+    QueryUsageHistory,
     None
 }
 
@@ -132,4 +137,62 @@ public class AppUsageInfo
     public string ProcessName { get; set; } = string.Empty;
     public int TotalSeconds { get; set; }
     public bool IsActive { get; set; }
+}
+
+/// <summary>
+/// 查询历史使用记录请求消息
+/// </summary>
+public class QueryHistoryMessage : Message
+{
+    public string DeviceId { get; set; } = string.Empty;
+    public DateOnly Date { get; set; }
+}
+
+/// <summary>
+/// 查询历史使用记录响应消息
+/// </summary>
+public class QueryHistoryResponse : Message
+{
+    public string DeviceId { get; set; } = string.Empty;
+    public bool Success { get; set; }
+    public string ErrorMessage { get; set; } = string.Empty;
+    public DateOnly Date { get; set; }
+    public DailyUsageRecord? UsageData { get; set; }
+}
+
+/// <summary>
+/// 每日使用记录（用于历史数据传输）
+/// </summary>
+public class DailyUsageRecord
+{
+    public DateOnly Date { get; set; }
+    public int TotalSeconds { get; set; }
+    public DateTime? SessionStartTime { get; set; }
+    public bool IsOverLimit { get; set; }
+    public List<AppUsageItem> AppUsages { get; set; } = new();
+}
+
+/// <summary>
+/// 应用使用项（用于历史数据传输）
+/// </summary>
+public class AppUsageItem
+{
+    public string AppName { get; set; } = string.Empty;
+    public string ProcessName { get; set; } = string.Empty;
+    public string? ExecutablePath { get; set; }
+    public DateTime FirstStartTime { get; set; }
+    public DateTime LastActiveTime { get; set; }
+    public int TotalSeconds { get; set; }
+    public List<AppUsageSession> Sessions { get; set; } = new();
+    public bool IsActive { get; set; }
+}
+
+/// <summary>
+/// 应用使用会话（用于历史数据传输）
+/// </summary>
+public class AppUsageSession
+{
+    public DateTime StartTime { get; set; }
+    public DateTime? EndTime { get; set; }
+    public int DurationSeconds { get; set; }
 }

@@ -1,6 +1,8 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Windows.Forms;
 using parentcontrol.Models;
 using parentcontrol.Services;
@@ -16,7 +18,11 @@ namespace parentcontrol.Forms
         private ListView _appListView = null!;
         private System.Windows.Forms.Timer _refreshTimer = null!;
         private Button _btnRefresh = null!;
+        private Button _btnHistory = null!;
+        private DateTimePicker _datePicker = null!;
         private Label _lblSummary = null!;
+        private Label _lblDate = null!;
+        private bool _isHistoryMode = false;
 
         public AppUsageForm(SettingsService settingsService)
         {
@@ -34,7 +40,58 @@ namespace parentcontrol.Forms
             MaximizeBox = true;
             FormBorderStyle = FormBorderStyle.Sizable;
 
-            // Summary label at top
+            // Top panel with date picker and buttons
+            var topPanel = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 45
+            };
+
+            // Date picker
+            _lblDate = new Label
+            {
+                Text = "日期:",
+                Location = new Point(10, 12),
+                AutoSize = true
+            };
+            topPanel.Controls.Add(_lblDate);
+
+            _datePicker = new DateTimePicker
+            {
+                Location = new Point(50, 8),
+                Width = 120,
+                Format = DateTimePickerFormat.Short,
+                MaxDate = DateTime.Today,
+                Value = DateTime.Today
+            };
+            _datePicker.ValueChanged += (s, e) => OnDateChanged();
+            topPanel.Controls.Add(_datePicker);
+
+            // History button
+            _btnHistory = new Button
+            {
+                Text = "查看历史",
+                Width = 90,
+                Height = 30,
+                Location = new Point(180, 8)
+            };
+            _btnHistory.Click += (s, e) => ToggleHistoryMode();
+            topPanel.Controls.Add(_btnHistory);
+
+            // Refresh button
+            _btnRefresh = new Button
+            {
+                Text = "刷新",
+                Width = 70,
+                Height = 30,
+                Location = new Point(280, 8)
+            };
+            _btnRefresh.Click += (s, e) => RefreshData();
+            topPanel.Controls.Add(_btnRefresh);
+
+            Controls.Add(topPanel);
+
+            // Summary label
             _lblSummary = new Label
             {
                 Dock = DockStyle.Top,
@@ -45,29 +102,19 @@ namespace parentcontrol.Forms
             };
             Controls.Add(_lblSummary);
 
-            // Refresh button at bottom
+            // Button panel at bottom
             var buttonPanel = new Panel
             {
                 Dock = DockStyle.Bottom,
                 Height = 50
             };
 
-            _btnRefresh = new Button
-            {
-                Text = "刷新",
-                Width = 100,
-                Height = 35,
-                Location = new Point(10, 8)
-            };
-            _btnRefresh.Click += (s, e) => RefreshData();
-            buttonPanel.Controls.Add(_btnRefresh);
-
             var btnClose = new Button
             {
                 Text = "关闭",
                 Width = 100,
                 Height = 35,
-                Location = new Point(120, 8),
+                Location = new Point(10, 8),
                 DialogResult = DialogResult.Cancel
             };
             buttonPanel.Controls.Add(btnClose);
@@ -93,10 +140,64 @@ namespace parentcontrol.Forms
 
             Controls.Add(_appListView);
 
-            // Auto-refresh timer (every 5 seconds)
+            // Auto-refresh timer (every 5 seconds) - only for today
             _refreshTimer = new System.Windows.Forms.Timer { Interval = 5000 };
-            _refreshTimer.Tick += (s, e) => RefreshData();
+            _refreshTimer.Tick += (s, e) =>
+            {
+                if (!_isHistoryMode)
+                {
+                    RefreshData();
+                }
+            };
             _refreshTimer.Start();
+        }
+
+        private void OnDateChanged()
+        {
+            var selectedDate = _datePicker.Value.Date;
+            var today = DateTime.Today;
+
+            _isHistoryMode = selectedDate < today;
+            UpdateUIState();
+            RefreshData();
+        }
+
+        private void ToggleHistoryMode()
+        {
+            if (_isHistoryMode)
+            {
+                // Switch back to today
+                _datePicker.Value = DateTime.Today;
+                _isHistoryMode = false;
+            }
+            else
+            {
+                // Open history picker dialog
+                using var dialog = new HistoryPickerDialog(_settingsService);
+                if (dialog.ShowDialog(this) == DialogResult.OK && dialog.SelectedDate.HasValue)
+                {
+                    _datePicker.Value = dialog.SelectedDate.Value;
+                    _isHistoryMode = dialog.SelectedDate.Value < DateTime.Today;
+                }
+            }
+            UpdateUIState();
+            RefreshData();
+        }
+
+        private void UpdateUIState()
+        {
+            if (_isHistoryMode)
+            {
+                _btnHistory.Text = "返回今天";
+                _lblDate.Text = "历史日期:";
+                Text = $"应用使用统计 - {_datePicker.Value:yyyy-MM-dd} (历史)";
+            }
+            else
+            {
+                _btnHistory.Text = "查看历史";
+                _lblDate.Text = "日期:";
+                Text = "应用使用统计 - 今日";
+            }
         }
 
         private void RefreshData()
@@ -109,7 +210,20 @@ namespace parentcontrol.Forms
 
             _appListView.Items.Clear();
 
-            var usage = _settingsService.Usage;
+            DailyUsageRecord usage;
+
+            if (_isHistoryMode)
+            {
+                // Load historical data
+                var selectedDate = DateOnly.FromDateTime(_datePicker.Value);
+                usage = _settingsService.GetUsageByDate(selectedDate) ?? new DailyUsageRecord { Date = selectedDate };
+            }
+            else
+            {
+                // Use today's data
+                usage = _settingsService.Usage;
+            }
+
             var sortedApps = usage.AppUsages
                 .OrderByDescending(a => a.TotalSeconds)
                 .ToList();
@@ -121,10 +235,10 @@ namespace parentcontrol.Forms
                 item.SubItems.Add(app.AppName);
                 item.SubItems.Add(app.ProcessName);
                 item.SubItems.Add(app.FormattedUsage);
-                item.SubItems.Add(app.IsActive ? "活跃" : "-");
+                item.SubItems.Add(app.IsActive && !_isHistoryMode ? "活跃" : "-");
                 item.SubItems.Add(app.FirstStartTime.ToString("MM-dd HH:mm"));
 
-                if (app.IsActive)
+                if (app.IsActive && !_isHistoryMode)
                 {
                     item.BackColor = Color.LightGreen;
                     item.ForeColor = Color.DarkGreen;
@@ -140,12 +254,23 @@ namespace parentcontrol.Forms
 
             // Update summary
             int totalApps = sortedApps.Count;
-            int activeApps = sortedApps.Count(a => a.IsActive);
+            int activeApps = _isHistoryMode ? 0 : sortedApps.Count(a => a.IsActive);
             int totalSeconds = sortedApps.Sum(a => a.TotalSeconds);
             var totalDuration = FormatDuration(totalSeconds);
 
-            _lblSummary.Text = $"今日共使用 {totalApps} 个应用，当前活跃 {activeApps} 个，总时长 {totalDuration}";
-            Text = $"应用使用统计 - 共 {totalApps} 个应用";
+            if (_isHistoryMode)
+            {
+                _lblSummary.Text = $"{_datePicker.Value:yyyy-MM-dd} 共使用 {totalApps} 个应用，总时长 {totalDuration}";
+            }
+            else
+            {
+                _lblSummary.Text = $"今日共使用 {totalApps} 个应用，当前活跃 {activeApps} 个，总时长 {totalDuration}";
+            }
+
+            if (!_isHistoryMode)
+            {
+                Text = $"应用使用统计 - 共 {totalApps} 个应用";
+            }
         }
 
         private static string FormatDuration(int seconds)
@@ -160,6 +285,220 @@ namespace parentcontrol.Forms
             _refreshTimer?.Stop();
             _refreshTimer?.Dispose();
             base.OnFormClosing(e);
+        }
+    }
+
+    /// <summary>
+    /// 历史日期选择对话框
+    /// </summary>
+    public class HistoryPickerDialog : Form
+    {
+        private readonly SettingsService _settingsService;
+        private ListBox _historyListBox = null!;
+
+        public DateTime? SelectedDate { get; private set; }
+
+        public HistoryPickerDialog(SettingsService settingsService)
+        {
+            _settingsService = settingsService;
+            InitializeComponents();
+            LoadHistoryDates();
+        }
+
+        private void InitializeComponents()
+        {
+            Text = "选择历史日期";
+            Size = new Size(350, 450);
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+
+            // Label
+            var lbl = new Label
+            {
+                Text = "可用的历史记录日期:",
+                Location = new Point(10, 10),
+                AutoSize = true
+            };
+            Controls.Add(lbl);
+
+            // ListBox for dates
+            _historyListBox = new ListBox
+            {
+                Location = new Point(10, 35),
+                Size = new Size(310, 300),
+                Font = new Font(Font.FontFamily, 11)
+            };
+            _historyListBox.DoubleClick += (s, e) => SelectAndClose();
+            Controls.Add(_historyListBox);
+
+            // Buttons panel
+            var buttonPanel = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 50
+            };
+
+            var btnSelect = new Button
+            {
+                Text = "选择",
+                Width = 80,
+                Height = 30,
+                Location = new Point(10, 10)
+            };
+            btnSelect.Click += (s, e) => SelectAndClose();
+            buttonPanel.Controls.Add(btnSelect);
+
+            var btnCancel = new Button
+            {
+                Text = "取消",
+                Width = 80,
+                Height = 30,
+                Location = new Point(100, 10),
+                DialogResult = DialogResult.Cancel
+            };
+            buttonPanel.Controls.Add(btnCancel);
+
+            // Custom date button
+            var btnCustom = new Button
+            {
+                Text = "自定义日期...",
+                Width = 110,
+                Height = 30,
+                Location = new Point(200, 10)
+            };
+            btnCustom.Click += (s, e) => ShowCustomDatePicker();
+            buttonPanel.Controls.Add(btnCustom);
+
+            Controls.Add(buttonPanel);
+        }
+
+        private void LoadHistoryDates()
+        {
+            _historyListBox.Items.Clear();
+
+            var historyDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "ParentControl",
+                "history"
+            );
+
+            if (!Directory.Exists(historyDir))
+            {
+                _historyListBox.Items.Add("(暂无历史记录)");
+                return;
+            }
+
+            var files = Directory.GetFiles(historyDir, "usage_*.json")
+                .Select(f => Path.GetFileNameWithoutExtension(f))
+                .Where(f => f.StartsWith("usage_") && f.Length == 14)
+                .Select(f =>
+                {
+                    if (DateOnly.TryParseExact(f.Substring(6), "yyyyMMdd", out var date))
+                    {
+                        return date;
+                    }
+                    return (DateOnly?)null;
+                })
+                .Where(d => d.HasValue)
+                .Select(d => d!.Value)
+                .OrderByDescending(d => d)
+                .ToList();
+
+            foreach (var date in files)
+            {
+                _historyListBox.Items.Add(new HistoryDateItem(date));
+            }
+
+            if (_historyListBox.Items.Count == 0)
+            {
+                _historyListBox.Items.Add("(暂无历史记录)");
+            }
+        }
+
+        private void SelectAndClose()
+        {
+            if (_historyListBox.SelectedItem is HistoryDateItem item)
+            {
+                SelectedDate = item.Date.ToDateTime(TimeOnly.MinValue);
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            else
+            {
+                MessageBox.Show("请选择一个日期", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private void ShowCustomDatePicker()
+        {
+            using var dateDialog = new Form
+            {
+                Text = "选择日期",
+                Size = new Size(300, 150),
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false
+            };
+
+            var picker = new DateTimePicker
+            {
+                Location = new Point(20, 20),
+                Width = 240,
+                Format = DateTimePickerFormat.Short,
+                MaxDate = DateTime.Today.AddDays(-1) // Only past dates
+            };
+            dateDialog.Controls.Add(picker);
+
+            var btnOk = new Button
+            {
+                Text = "确定",
+                DialogResult = DialogResult.OK,
+                Location = new Point(60, 60)
+            };
+            dateDialog.Controls.Add(btnOk);
+
+            var btnCancel = new Button
+            {
+                Text = "取消",
+                DialogResult = DialogResult.Cancel,
+                Location = new Point(160, 60)
+            };
+            dateDialog.Controls.Add(btnCancel);
+
+            dateDialog.AcceptButton = btnOk;
+            dateDialog.CancelButton = btnCancel;
+
+            if (dateDialog.ShowDialog(this) == DialogResult.OK)
+            {
+                SelectedDate = picker.Value.Date;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+        }
+
+        private class HistoryDateItem
+        {
+            public DateOnly Date { get; }
+
+            public HistoryDateItem(DateOnly date)
+            {
+                Date = date;
+            }
+
+            public override string ToString()
+            {
+                var daysAgo = DateOnly.FromDateTime(DateTime.Today).DayNumber - Date.DayNumber;
+                var daysText = daysAgo switch
+                {
+                    1 => "昨天",
+                    2 => "前天",
+                    _ => $"{daysAgo}天前"
+                };
+                return $"{Date:yyyy-MM-dd} ({daysText})";
+            }
         }
     }
 }

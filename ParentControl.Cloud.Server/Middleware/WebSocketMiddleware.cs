@@ -96,19 +96,28 @@ public class WebSocketMiddleware
         {
             try
             {
-                var result = await webSocket.ReceiveAsync(
-                    new ArraySegment<byte>(buffer),
-                    CancellationToken.None);
+                using var ms = new MemoryStream();
+                WebSocketReceiveResult result;
 
-                if (result.MessageType == WebSocketMessageType.Close)
+                do
                 {
-                    _logger.LogInformation($"WebSocket close received: {connectionId}");
-                    break;
+                    result = await webSocket.ReceiveAsync(
+                        new ArraySegment<byte>(buffer),
+                        CancellationToken.None);
+
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        _logger.LogInformation($"WebSocket close received: {connectionId}");
+                        return;
+                    }
+
+                    ms.Write(buffer, 0, result.Count);
                 }
+                while (!result.EndOfMessage);
 
                 if (result.MessageType == WebSocketMessageType.Text)
                 {
-                    var messageBytes = buffer.Take(result.Count).ToArray();
+                    var messageBytes = ms.ToArray();
                     var messageJson = Encoding.UTF8.GetString(messageBytes);
 
                     _logger.LogDebug($"Received message from {deviceId}: {messageJson}");
@@ -206,6 +215,18 @@ public class WebSocketMiddleware
                     if (configMessage != null)
                     {
                         await ForwardConfigToDevice(configMessage, connectionManager, deviceManager);
+                    }
+                    break;
+
+                case MessageType.QueryHistory:
+                    _logger.LogInformation($"QueryHistory response received from {deviceId}, forwarding to H5 client");
+                    var queryHistoryMessage = JsonSerializer.Deserialize<QueryHistoryResponse>(messageJson, new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    });
+                    if (queryHistoryMessage != null)
+                    {
+                        await ForwardQueryHistoryResponse(queryHistoryMessage, deviceId, connectionManager, deviceManager);
                     }
                     break;
 
@@ -347,6 +368,52 @@ public class WebSocketMiddleware
         catch (Exception ex)
         {
             _logger.LogError(ex, $"Failed to forward config to {targetDeviceId}");
+        }
+    }
+
+    /// <summary>
+    /// 转发历史查询响应消息到请求设备（H5）
+    /// </summary>
+    private async Task ForwardQueryHistoryResponse(
+        QueryHistoryResponse response,
+        string senderDeviceId,
+        ConnectionManager connectionManager,
+        DeviceManager deviceManager)
+    {
+        // 响应中的 DeviceId 应该是请求者（H5）的 deviceId
+        var targetDeviceId = response.DeviceId;
+        _logger.LogInformation($"QueryHistory response from {senderDeviceId}, forwarding to: {targetDeviceId}");
+
+        // 获取目标设备（H5）的连接
+        var targetSocket = connectionManager.GetDeviceConnection(targetDeviceId);
+        if (targetSocket == null)
+        {
+            _logger.LogWarning($"Target H5 device not connected: {targetDeviceId}");
+            return;
+        }
+
+        if (targetSocket.State != WebSocketState.Open)
+        {
+            _logger.LogWarning($"Target H5 device socket not open: {targetDeviceId}, state: {targetSocket.State}");
+            return;
+        }
+
+        try
+        {
+            var messageJson = JsonSerializer.Serialize(response);
+            var messageBytes = Encoding.UTF8.GetBytes(messageJson);
+
+            await targetSocket.SendAsync(
+                new ArraySegment<byte>(messageBytes),
+                WebSocketMessageType.Text,
+                true,
+                CancellationToken.None);
+
+            _logger.LogInformation($"QueryHistory response forwarded successfully to {targetDeviceId}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, $"Failed to forward QueryHistory response to {targetDeviceId}");
         }
     }
 }

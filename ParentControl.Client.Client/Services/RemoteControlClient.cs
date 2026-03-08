@@ -112,16 +112,17 @@ public class RemoteControlClient : IDisposable
             throw new InvalidOperationException("Not connected");
         }
 
-        // 调试：强制序列化所有属性
-        string messageJson;
-        if (message is StatusMessage sm)
+        // 使用实际类型序列化，确保所有子类属性都被包含
+        var options = new JsonSerializerOptions
         {
-            messageJson = JsonSerializer.Serialize(sm);
-        }
-        else
-        {
-            messageJson = JsonSerializer.Serialize(message);
-        }
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true
+        };
+        // 添加 DateOnly 转换器支持
+        options.Converters.Add(new DateOnlyJsonConverter());
+        options.Converters.Add(new NullableDateOnlyJsonConverter());
+
+        string messageJson = JsonSerializer.Serialize(message, message.GetType(), options);
         _logger.LogInformation($"Sending message: {messageJson}");
         var messageBytes = Encoding.UTF8.GetBytes(messageJson);
 
@@ -159,16 +160,25 @@ public class RemoteControlClient : IDisposable
         {
             try
             {
-                var result = await _webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), _cancellationTokenSource.Token);
+                using var ms = new MemoryStream();
+                WebSocketReceiveResult result;
 
-                if (result.MessageType == WebSocketMessageType.Close)
+                do
                 {
-                    _logger.LogInformation("Server closed connection");
-                    await HandleDisconnection();
-                    break;
-                }
+                    result = await _webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), _cancellationTokenSource.Token);
 
-                var messageBytes = buffer.Take(result.Count).ToArray();
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        _logger.LogInformation("Server closed connection");
+                        await HandleDisconnection();
+                        return;
+                    }
+
+                    ms.Write(buffer, 0, result.Count);
+                }
+                while (!result.EndOfMessage);
+
+                var messageBytes = ms.ToArray();
                 var messageJson = Encoding.UTF8.GetString(messageBytes);
 
                 _logger.LogInformation($"[RemoteControlClient] Received raw message: {messageJson}");
@@ -196,6 +206,7 @@ public class RemoteControlClient : IDisposable
                     MessageType.Command => JsonSerializer.Deserialize<CommandMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
                     MessageType.Config => JsonSerializer.Deserialize<ConfigMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
                     MessageType.Response => JsonSerializer.Deserialize<ResponseMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
+                    MessageType.QueryHistory => JsonSerializer.Deserialize<QueryHistoryResponse>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
                     _ => null
                 };
 

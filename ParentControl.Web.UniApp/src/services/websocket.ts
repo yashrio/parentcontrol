@@ -194,7 +194,10 @@ class WebSocketService {
 
   // 处理接收到的消息
   private handleMessage(message: Message) {
-    const handlers = this.messageHandlers.get(message.type)
+    // 兼容 PascalCase 和 camelCase 的 type 字段
+    const messageType = (message as any).Type ?? message.type
+    console.log('Handling message type:', messageType, 'handlers:', this.messageHandlers.has(messageType))
+    const handlers = this.messageHandlers.get(messageType)
     if (handlers) {
       handlers.forEach(handler => handler(message))
     }
@@ -279,6 +282,18 @@ class WebSocketService {
     return this.send(command)
   }
 
+  // 查询指定日期的使用历史
+  sendQueryUsageHistory(targetDeviceId: string, date: string): boolean {
+    console.log(`Querying usage history for device: ${targetDeviceId}, date: ${date}`)
+    const command: CommandMessage = {
+      type: 2, // Command
+      deviceId: targetDeviceId,
+      action: 3, // QueryUsageHistory
+      data: { date, requesterDeviceId: this.deviceId },
+    }
+    return this.send(command)
+  }
+
   // 清理
   destroy() {
     this.disconnect()
@@ -309,5 +324,6 @@ export function useWebSocket() {
     sendLockScreen: (targetDeviceId: string) => webSocketService.sendLockScreen(targetDeviceId),
     sendShutdown: (targetDeviceId: string) => webSocketService.sendShutdown(targetDeviceId),
     sendConfig: (config: AppConfig) => webSocketService.sendConfig(config),
+    sendQueryUsageHistory: (targetDeviceId: string, date: string) => webSocketService.sendQueryUsageHistory(targetDeviceId, date),
   }
 }

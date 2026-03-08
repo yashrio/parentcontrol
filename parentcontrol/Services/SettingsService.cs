@@ -22,6 +22,12 @@ public class SettingsService : IDisposable
         "usage.json"
     );
 
+    private static readonly string HistoryDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "ParentControl",
+        "history"
+    );
+
     private AppSettings _settings = new();
     private DailyUsageRecord _usage = new();
     private FileSystemWatcher? _settingsWatcher;
@@ -220,9 +226,11 @@ public class SettingsService : IDisposable
                 var json = File.ReadAllText(UsagePath);
                 _usage = JsonSerializer.Deserialize<DailyUsageRecord>(json) ?? DailyUsageRecord.GetToday();
 
-                // 如果是新的日期，重置记录
+                // 如果是新的日期，先备份旧数据，再重置记录
                 if (_usage.Date != DateOnly.FromDateTime(DateTime.Today))
                 {
+                    BackupUsageFile(_usage.Date);
+                    CleanupOldHistoryFiles();
                     _usage = DailyUsageRecord.GetToday();
                 }
             }
@@ -360,6 +368,121 @@ public class SettingsService : IDisposable
         var hours = remaining / 60;
         var mins = remaining % 60;
         return $"{hours}小时{mins}分钟";
+    }
+
+    /// <summary>
+    /// 备份使用记录文件
+    /// </summary>
+    private void BackupUsageFile(DateOnly date)
+    {
+        try
+        {
+            if (!File.Exists(UsagePath))
+                return;
+
+            // 确保历史目录存在
+            if (!Directory.Exists(HistoryDirectory))
+            {
+                Directory.CreateDirectory(HistoryDirectory);
+            }
+
+            // 按日期命名备份文件
+            var backupFileName = $"usage_{date:yyyyMMdd}.json";
+            var backupPath = Path.Combine(HistoryDirectory, backupFileName);
+
+            // 复制文件（如果已存在则不覆盖，保留最早的数据）
+            if (!File.Exists(backupPath))
+            {
+                File.Copy(UsagePath, backupPath, overwrite: false);
+                System.Diagnostics.Debug.WriteLine($"已备份使用记录到: {backupPath}");
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"备份使用记录失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 获取指定日期的使用记录
+    /// </summary>
+    public DailyUsageRecord? GetUsageByDate(DateOnly date)
+    {
+        try
+        {
+            // 如果是今天，返回当前数据
+            if (date == DateOnly.FromDateTime(DateTime.Today))
+            {
+                return _usage;
+            }
+
+            // 否则从历史文件读取
+            var historyFileName = $"usage_{date:yyyyMMdd}.json";
+            var historyPath = Path.Combine(HistoryDirectory, historyFileName);
+
+            if (File.Exists(historyPath))
+            {
+                var json = File.ReadAllText(historyPath);
+                return JsonSerializer.Deserialize<DailyUsageRecord>(json);
+            }
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"读取历史使用记录失败: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 清理超过30天的历史数据
+    /// </summary>
+    private void CleanupOldHistoryFiles()
+    {
+        try
+        {
+            if (!Directory.Exists(HistoryDirectory))
+            {
+                return;
+            }
+
+            var cutoffDate = DateTime.Today.AddDays(-30);
+            var files = Directory.GetFiles(HistoryDirectory, "usage_*.json");
+            int deletedCount = 0;
+
+            foreach (var file in files)
+            {
+                try
+                {
+                    var fileName = Path.GetFileNameWithoutExtension(file);
+                    if (fileName.StartsWith("usage_") && fileName.Length == 14)
+                    {
+                        if (DateOnly.TryParseExact(fileName.Substring(6), "yyyyMMdd", out var date))
+                        {
+                            if (date.ToDateTime(TimeOnly.MinValue) < cutoffDate)
+                            {
+                                File.Delete(file);
+                                deletedCount++;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"删除过期历史文件失败: {ex.Message}");
+                }
+            }
+
+            if (deletedCount > 0)
+            {
+                System.Diagnostics.Debug.WriteLine($"已清理 {deletedCount} 个过期历史文件");
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"清理历史文件失败: {ex.Message}");
+        }
     }
 
     public void Dispose()

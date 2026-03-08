@@ -5,6 +5,7 @@ export enum MessageType {
   Command = 2,
   Config = 3,
   Response = 4,
+  QueryHistory = 5,
 }
 
 // 远程动作类型
@@ -12,7 +13,8 @@ export enum RemoteActionType {
   LockScreen = 0,
   Shutdown = 1,
   UpdateConfig = 2,
-  None = 3,
+  QueryUsageHistory = 3,
+  None = 4,
 }
 
 // 连接状态
@@ -101,4 +103,50 @@ export interface AppConfig {
   timeLimitWarningSeconds: number
   timeSlotsCount: number
   blockedAppsCount: number
+}
+
+// 应用使用会话
+export interface AppUsageSession {
+  startTime: string
+  endTime?: string
+  durationSeconds: number
+}
+
+// 应用使用项（详细）
+export interface AppUsageItem {
+  appName: string
+  processName: string
+  executablePath?: string
+  firstStartTime: string
+  lastActiveTime: string
+  totalSeconds: number
+  sessions: AppUsageSession[]
+  isActive: boolean
+}
+
+// 每日使用记录
+export interface DailyUsageRecord {
+  date: string
+  totalSeconds: number
+  sessionStartTime?: string
+  isOverLimit: boolean
+  appUsages: AppUsageItem[]
+}
+
+// 查询历史使用记录请求
+export interface QueryHistoryMessage extends Message {
+  deviceId: string
+  action: RemoteActionType
+  data: {
+    date: string
+  }
+}
+
+// 查询历史使用记录响应
+export interface QueryHistoryResponse extends Message {
+  DeviceId: string
+  Success: boolean
+  ErrorMessage?: string
+  Date: string
+  UsageData?: DailyUsageRecord
 }
