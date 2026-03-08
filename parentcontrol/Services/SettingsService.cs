@@ -152,7 +152,7 @@ public class SettingsService : IDisposable
                     // 首次运行，设置默认密码
                     _settings = new AppSettings
                     {
-                        PasswordHash = HashPassword("123456"),
+                        PasswordHash = HashPassword("20260308"),
                         MaxDailyMinutes = 120,
                         AllowedTimeSlots = new List<TimeSlot>
                         {

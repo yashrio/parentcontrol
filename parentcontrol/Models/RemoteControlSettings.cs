@@ -8,17 +8,17 @@ public class RemoteControlSettings
     /// <summary>
     /// 服务器URL
     /// </summary>
-    public string ServerUrl { get; set; } = "ws://localhost:5505";
+    public string ServerUrl { get; set; } = "wss://parentctrol.zslcai.com";
 
     /// <summary>
     /// 设备ID
     /// </summary>
-    public string DeviceId { get; set; } = Environment.MachineName;
+    public string DeviceId { get; set; } = "DESKTOP-HA84E22";
 
     /// <summary>
     /// 认证令牌
     /// </summary>
-    public string Token { get; set; } = string.Empty;
+    public string Token { get; set; } = "DESKTOP-HA84E22:PmEgfqR7fT+HlD8UqnUF151Xkl/g8NX+mRGMIPTbYqE=";
 
     /// <summary>
     /// 是否自动连接
