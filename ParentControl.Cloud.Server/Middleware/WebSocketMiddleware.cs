@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using ParentControl.Cloud.Server.Services;
 using ParentControl.Shared.Auth;
 using ParentControl.Shared.Protocol;
@@ -144,6 +145,15 @@ public class WebSocketMiddleware
     }
 
     /// <summary>
+    /// JSON 序列化选项（使用反射解析器支持 AOT）
+    /// </summary>
+    private static readonly JsonSerializerOptions _jsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+    };
+
+    /// <summary>
     /// 处理收到的消息
     /// </summary>
     private async Task ProcessMessage(
@@ -155,10 +165,7 @@ public class WebSocketMiddleware
     {
         try
         {
-            var message = JsonSerializer.Deserialize<Message>(messageJson, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true
-            });
+            var message = JsonSerializer.Deserialize<Message>(messageJson, _jsonOptions);
 
             if (message == null)
             {
@@ -173,10 +180,7 @@ public class WebSocketMiddleware
                     break;
 
                 case MessageType.Status:
-                    var statusMessage = JsonSerializer.Deserialize<StatusMessage>(messageJson, new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    });
+                    var statusMessage = JsonSerializer.Deserialize<StatusMessage>(messageJson, _jsonOptions);
                     if (statusMessage?.Status != null)
                     {
                         HandleStatusUpdate(deviceId, statusMessage.Status, deviceManager);
@@ -184,10 +188,7 @@ public class WebSocketMiddleware
                     break;
 
                 case MessageType.Response:
-                    var responseMessage = JsonSerializer.Deserialize<ResponseMessage>(messageJson, new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    });
+                    var responseMessage = JsonSerializer.Deserialize<ResponseMessage>(messageJson, _jsonOptions);
                     if (responseMessage != null)
                     {
                         _logger.LogInformation($"Response from {deviceId}: {responseMessage.Message}");
@@ -196,10 +197,7 @@ public class WebSocketMiddleware
 
                 case MessageType.Command:
                     _logger.LogInformation($"Command message received from {deviceId}, forwarding to device");
-                    var commandMessage = JsonSerializer.Deserialize<CommandMessage>(messageJson, new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    });
+                    var commandMessage = JsonSerializer.Deserialize<CommandMessage>(messageJson, _jsonOptions);
                     if (commandMessage != null)
                     {
                         await ForwardCommandToDevice(commandMessage, connectionManager, deviceManager);
@@ -208,10 +206,7 @@ public class WebSocketMiddleware
 
                 case MessageType.Config:
                     _logger.LogInformation($"Config message received from {deviceId}, forwarding to device");
-                    var configMessage = JsonSerializer.Deserialize<ConfigMessage>(messageJson, new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    });
+                    var configMessage = JsonSerializer.Deserialize<ConfigMessage>(messageJson, _jsonOptions);
                     if (configMessage != null)
                     {
                         await ForwardConfigToDevice(configMessage, connectionManager, deviceManager);
@@ -220,10 +215,7 @@ public class WebSocketMiddleware
 
                 case MessageType.QueryHistory:
                     _logger.LogInformation($"QueryHistory response received from {deviceId}, forwarding to H5 client");
-                    var queryHistoryMessage = JsonSerializer.Deserialize<QueryHistoryResponse>(messageJson, new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    });
+                    var queryHistoryMessage = JsonSerializer.Deserialize<QueryHistoryResponse>(messageJson, _jsonOptions);
                     if (queryHistoryMessage != null)
                     {
                         await ForwardQueryHistoryResponse(queryHistoryMessage, deviceId, connectionManager, deviceManager);
@@ -252,7 +244,7 @@ public class WebSocketMiddleware
             DeviceId = "server"
         };
 
-        var responseJson = JsonSerializer.Serialize(response);
+        var responseJson = JsonSerializer.Serialize(response, _jsonOptions);
         var responseBytes = Encoding.UTF8.GetBytes(responseJson);
 
         if (webSocket.State == WebSocketState.Open)
@@ -291,7 +283,7 @@ public class WebSocketMiddleware
     {
         var targetDeviceId = command.DeviceId;
         _logger.LogInformation($"Forwarding command {command.Action} to device: {targetDeviceId}");
-        _logger.LogInformation($"Command data: {JsonSerializer.Serialize(command.Data)}");
+        _logger.LogInformation($"Command data: {JsonSerializer.Serialize(command.Data, _jsonOptions)}");
 
         // 获取目标设备的连接
         var targetSocket = connectionManager.GetDeviceConnection(targetDeviceId);
@@ -309,7 +301,7 @@ public class WebSocketMiddleware
 
         try
         {
-            var messageJson = JsonSerializer.Serialize(command);
+            var messageJson = JsonSerializer.Serialize(command, _jsonOptions);
             var messageBytes = Encoding.UTF8.GetBytes(messageJson);
 
             await targetSocket.SendAsync(
@@ -336,7 +328,7 @@ public class WebSocketMiddleware
     {
         var targetDeviceId = config.DeviceId;
         _logger.LogInformation($"Forwarding config to device: {targetDeviceId}");
-        _logger.LogInformation($"Config data: {JsonSerializer.Serialize(config.Data)}");
+        _logger.LogInformation($"Config data: {JsonSerializer.Serialize(config.Data, _jsonOptions)}");
 
         // 获取目标设备的连接
         var targetSocket = connectionManager.GetDeviceConnection(targetDeviceId);
@@ -354,7 +346,7 @@ public class WebSocketMiddleware
 
         try
         {
-            var messageJson = JsonSerializer.Serialize(config);
+            var messageJson = JsonSerializer.Serialize(config, _jsonOptions);
             var messageBytes = Encoding.UTF8.GetBytes(messageJson);
 
             await targetSocket.SendAsync(
@@ -400,7 +392,7 @@ public class WebSocketMiddleware
 
         try
         {
-            var messageJson = JsonSerializer.Serialize(response);
+            var messageJson = JsonSerializer.Serialize(response, _jsonOptions);
             var messageBytes = Encoding.UTF8.GetBytes(messageJson);
 
             await targetSocket.SendAsync(
