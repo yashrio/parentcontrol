@@ -5,7 +5,7 @@ import { useAppStore } from '@/stores/app'
 export function useDeviceStatusRefresh() {
   const appStore = useAppStore()
   const refreshInterval = ref<number | null>(null)
-  const serverUrl = ref<string>('http://localhost:5505')
+  const serverUrl = ref<string>(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5505')
 
   // 刷新所有在线设备
   const refreshAllDevices = async () => {

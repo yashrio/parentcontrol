@@ -6,4 +6,5 @@
   <Project Path="ParentControl.Shared.Auth/ParentControl.Shared.Auth.csproj" />
   <Project Path="parentcontrol/parentcontrol.csproj" />
   <Project Path="SysMonitorPct/SysMonitorPct.csproj" />
+  <Project Path="TokenGenerator/TokenGenerator.csproj" />
 </Solution>

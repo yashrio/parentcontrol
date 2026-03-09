@@ -41,15 +41,19 @@ public class Program
 
         var app = builder.Build();
 
-        // 配置中间件管道
-        app.UseCors("AllowAll"); // 必须在其他中间件之前
+        // 配置中间件管道 - 顺序很重要！
+        app.UseCors("AllowAll");
+        app.UseRouting();  // 必须在 UseEndpoints 之前
         app.UseWebSockets();
-        app.UseMiddleware<Middleware.WebSocketMiddleware>();
-        app.UseRouting();
+
+        // API 路由必须在 WebSocket 中间件之前注册
         app.UseEndpoints(endpoints =>
         {
             endpoints.MapControllers();
         });
+
+        // WebSocket 中间件最后处理非 API 请求
+        app.UseMiddleware<Middleware.WebSocketMiddleware>();
 
         var logger = app.Services.GetRequiredService<ILogger<Program>>();
         logger.LogInformation("ParentControl Cloud Server starting...");

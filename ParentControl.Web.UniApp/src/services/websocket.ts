@@ -48,7 +48,11 @@ class WebSocketService {
 
   // 获取服务器 URL
   private get serverUrl(): string {
-    return uni.getStorageSync('serverUrl') || 'ws://localhost:5505'
+    const storedUrl = uni.getStorageSync('serverUrl')
+    const envUrl = import.meta.env.VITE_WEBSOCKET_URL
+    console.log('serverUrl debug:', { storedUrl, envUrl, 'import.meta.env': import.meta.env })
+    // 优先使用本地存储的自定义URL，其次是环境变量，最后是默认值
+    return storedUrl || envUrl || 'ws://localhost:5505'
   }
 
   // 连接状态（响应式）

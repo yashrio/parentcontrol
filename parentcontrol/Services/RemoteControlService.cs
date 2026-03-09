@@ -3,6 +3,7 @@ using ParentControl.Client.Client.Services;
 using ParentControl.Shared.Protocol;
 using parentcontrol.Models;
 using System.Text.Json;
+using System.Timers;
 
 namespace parentcontrol.Services;
 
@@ -19,6 +20,8 @@ public class RemoteControlService : IDisposable
     private readonly ILogger<RemoteControlService> _logger;
     private readonly string _deviceId;
     private readonly string _token;
+    private readonly System.Timers.Timer _reconnectTimer;
+    private readonly string _serverUrl;
     private bool _disposed;
 
     public event EventHandler<bool>? ConnectionStateChanged;
@@ -36,6 +39,7 @@ public class RemoteControlService : IDisposable
     {
         _deviceId = deviceId;
         _token = token;
+        _serverUrl = serverUrl;
         _settingsService = settingsService;
         _monitorService = monitorService;
         _logger = loggerFactory.CreateLogger<RemoteControlService>();
@@ -52,6 +56,17 @@ public class RemoteControlService : IDisposable
         {
             _logger.LogInformation($"Connection state changed: {connected}");
             ConnectionStateChanged?.Invoke(this, connected);
+
+            if (!connected)
+            {
+                // 连接断开，启动定时重连
+                StartReconnectTimer();
+            }
+            else
+            {
+                // 连接成功，停止定时重连
+                StopReconnectTimer();
+            }
         };
 
         // 创建命令处理器
@@ -70,7 +85,60 @@ public class RemoteControlService : IDisposable
             CreateDeviceStatus,
             loggerFactory.CreateLogger<ParentControl.Client.Client.Services.StatusReporter>());
 
+        // 初始化重连定时器（每10秒尝试一次）
+        _reconnectTimer = new System.Timers.Timer(10000);
+        _reconnectTimer.Elapsed += async (s, e) => await AttemptReconnectAsync();
+        _reconnectTimer.AutoReset = true;
+
         _logger.LogInformation("RemoteControlService initialized");
+    }
+
+    /// <summary>
+    /// 启动重连定时器
+    /// </summary>
+    private void StartReconnectTimer()
+    {
+        if (!_reconnectTimer.Enabled)
+        {
+            _logger.LogInformation("Starting reconnect timer...");
+            _reconnectTimer.Start();
+        }
+    }
+
+    /// <summary>
+    /// 停止重连定时器
+    /// </summary>
+    private void StopReconnectTimer()
+    {
+        if (_reconnectTimer.Enabled)
+        {
+            _logger.LogInformation("Stopping reconnect timer...");
+            _reconnectTimer.Stop();
+        }
+    }
+
+    /// <summary>
+    /// 尝试重新连接
+    /// </summary>
+    private async Task AttemptReconnectAsync()
+    {
+        if (_client.IsConnected)
+        {
+            _logger.LogDebug("Already connected, skipping reconnect attempt");
+            return;
+        }
+
+        try
+        {
+            _logger.LogInformation("Attempting to reconnect...");
+            await _client.ConnectAsync();
+            _logger.LogInformation("Reconnected successfully");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug($"Reconnect attempt failed: {ex.Message}");
+            // 重连失败，继续等待下一次定时器触发
+        }
     }
 
     /// <summary>
@@ -88,7 +156,8 @@ public class RemoteControlService : IDisposable
         {
             _logger.LogError(ex, "Failed to connect to server");
             ConnectionError?.Invoke(this, ex.Message);
-            throw;
+            // 首次连接失败也启动重连定时器
+            StartReconnectTimer();
         }
     }
 
@@ -265,6 +334,8 @@ public class RemoteControlService : IDisposable
         }
 
         _disposed = true;
+        _reconnectTimer?.Stop();
+        _reconnectTimer?.Dispose();
         _statusReporter?.Dispose();
         _commandHandler?.Dispose();
         _client?.Dispose();

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using parentcontrol.Models;
 using parentcontrol.Services;
+using ParentControl.Shared.Auth;
 
 namespace parentcontrol;
 
@@ -67,6 +68,25 @@ internal static class Program
             RemoteControlService? remoteControlService = null;
             var remoteControlSettings = new RemoteControlSettings();
             configuration.GetSection("RemoteControl").Bind(remoteControlSettings);
+
+            // 如果配置文件中未设置，则使用 MachineName 和生成 Token
+            if (string.IsNullOrEmpty(remoteControlSettings.DeviceId))
+            {
+                remoteControlSettings.DeviceId = Environment.MachineName;
+                logger.LogInformation($"DeviceId not configured, using MachineName: {remoteControlSettings.DeviceId}");
+            }
+
+            if (string.IsNullOrEmpty(remoteControlSettings.Token))
+            {
+                remoteControlSettings.Token = TokenService.GenerateToken(remoteControlSettings.DeviceId);
+                logger.LogInformation($"Token not configured, generated new token for device: {remoteControlSettings.DeviceId}");
+            }
+
+            if (string.IsNullOrEmpty(remoteControlSettings.ServerUrl))
+            {
+                remoteControlSettings.ServerUrl = "ws://localhost:5505";
+                logger.LogInformation($"ServerUrl not configured, using default: {remoteControlSettings.ServerUrl}");
+            }
 
             if (remoteControlSettings.AutoConnect && !string.IsNullOrEmpty(remoteControlSettings.ServerUrl))
             {

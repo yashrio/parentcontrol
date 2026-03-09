@@ -227,7 +227,21 @@ public class MainForm : Form
 
     private void OnOutsideAllowedTime(object? sender, TimeSlotEventArgs e)
     {
-        ShowLockScreen("当前不在允许使用的时间段内\n电脑已被锁定。");
+        if (InvokeRequired)
+        {
+            Invoke(() => OnOutsideAllowedTime(sender, e));
+            return;
+        }
+
+        // 显示60秒倒计时执行窗体
+        TimeLimitActionForm.ShowAndExecute(
+            e.Action,
+            () =>
+            {
+                ShowLockScreen("当前不在允许使用的时间段内\n电脑已被锁定。");
+            },
+            _settingsService.VerifyPassword);
+
         UpdateNotifyIconText();
     }
 

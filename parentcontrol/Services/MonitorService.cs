@@ -126,7 +126,10 @@ public class MonitorService : IDisposable
         {
             _isLocked = true;
             _isActionExecuted = true;
-            OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
+            OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
+            {
+                Action = _settingsService.Settings.ActionOnTimeLimit
+            });
         }
         else
         {
@@ -294,7 +297,10 @@ public class MonitorService : IDisposable
         {
             _isLocked = true;
             _isActionExecuted = true;
-            OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
+            OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
+            {
+                Action = _settingsService.Settings.ActionOnTimeLimit
+            });
         }
 
         // 检查并阻止禁用的程序
@@ -527,6 +533,7 @@ public class TimeLimitEventArgs : EventArgs
 
 public class TimeSlotEventArgs : EventArgs
 {
+    public TimeLimitAction Action { get; set; } = TimeLimitAction.LockScreen;
 }
 
 public class BlockedAppEventArgs : EventArgs
