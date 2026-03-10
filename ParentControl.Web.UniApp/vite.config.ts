@@ -11,11 +11,6 @@ export default defineConfig(async () => {
   // 详见 https://github.com/sonofmagic/uni-app-vite-vue3-tailwind-vscode-template/issues/29
   const { default: AutoImport } = await import('unplugin-auto-import/vite')
   return {
-    // 显式定义环境变量（开发模式连接生产服务器）
-    define: {
-      'import.meta.env.VITE_API_BASE_URL': JSON.stringify('https://parentctrol.zslcai.com'),
-      'import.meta.env.VITE_WEBSOCKET_URL': JSON.stringify('wss://parentctrol.zslcai.com'),
-    },
     // uvtw 一定要放在 uni 后面
     plugins: [
       uni(),

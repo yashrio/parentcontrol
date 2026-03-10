@@ -60,6 +60,7 @@ export interface DeviceStatus {
   monitorIntervalSeconds: number
   actionOnTimeLimit: RemoteActionType
   timeLimitWarningSeconds: number
+  timeLimitActionDelaySeconds: number
   timeSlotsCount: number
   blockedAppsCount: number
   appUsages?: AppUsageInfo[]
@@ -101,6 +102,7 @@ export interface AppConfig {
   monitorIntervalSeconds: number
   actionOnTimeLimit: RemoteActionType
   timeLimitWarningSeconds: number
+  timeLimitActionDelaySeconds: number
   timeSlotsCount: number
   blockedAppsCount: number
 }

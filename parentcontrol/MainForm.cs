@@ -216,11 +216,12 @@ public class MainForm : Form
         // 执行超时动作
         var action = _settingsService.Settings.ActionOnTimeLimit;
 
-        // 显示60秒倒计时窗体，然后执行动作
+        // 显示倒计时窗体，然后执行动作
         TimeLimitActionForm.ShowAndExecute(
             action,
             () => SystemActionService.ExecuteAction(action),
-            _settingsService.VerifyPassword);
+            _settingsService.VerifyPassword,
+            _settingsService.Settings.TimeLimitActionDelaySeconds);
 
         UpdateNotifyIconText();
     }
@@ -233,14 +234,15 @@ public class MainForm : Form
             return;
         }
 
-        // 显示60秒倒计时执行窗体
+        // 显示倒计时执行窗体
         TimeLimitActionForm.ShowAndExecute(
             e.Action,
             () =>
             {
                 ShowLockScreen("当前不在允许使用的时间段内\n电脑已被锁定。");
             },
-            _settingsService.VerifyPassword);
+            _settingsService.VerifyPassword,
+            _settingsService.Settings.TimeLimitActionDelaySeconds);
 
         UpdateNotifyIconText();
     }

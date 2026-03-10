@@ -200,6 +200,7 @@ public class RemoteControlService : IDisposable
             MonitorIntervalSeconds = _settingsService.Settings.MonitorIntervalSeconds,
             ActionOnTimeLimit = (RemoteActionType)_settingsService.Settings.ActionOnTimeLimit,
             TimeLimitWarningSeconds = _settingsService.Settings.TimeLimitWarningSeconds,
+            TimeLimitActionDelaySeconds = _settingsService.Settings.TimeLimitActionDelaySeconds,
             TimeSlotsCount = _settingsService.Settings.AllowedTimeSlots.Count,
             BlockedAppsCount = _settingsService.Settings.BlockedApps.Count(a => a.IsEnabled),
 
@@ -283,6 +284,7 @@ public class RemoteControlService : IDisposable
                 _settingsService.Settings.EnableAppBlocking = newSettings.EnableAppBlocking;
                 _settingsService.Settings.ActionOnTimeLimit = newSettings.ActionOnTimeLimit;
                 _settingsService.Settings.TimeLimitWarningSeconds = newSettings.TimeLimitWarningSeconds;
+                _settingsService.Settings.TimeLimitActionDelaySeconds = newSettings.TimeLimitActionDelaySeconds;
                 _settingsService.Settings.MonitorIntervalSeconds = newSettings.MonitorIntervalSeconds;
 
                 _logger.LogInformation($"Settings updated in memory: MonitorIntervalSeconds={_settingsService.Settings.MonitorIntervalSeconds}");

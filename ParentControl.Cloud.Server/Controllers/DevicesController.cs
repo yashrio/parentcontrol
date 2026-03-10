@@ -65,6 +65,7 @@ public class DevicesController : ControllerBase
             monitorIntervalSeconds = d.MonitorIntervalSeconds,
             actionOnTimeLimit = d.ActionOnTimeLimit,
             timeLimitWarningSeconds = d.TimeLimitWarningSeconds,
+            timeLimitActionDelaySeconds = d.TimeLimitActionDelaySeconds,
             timeSlotsCount = d.TimeSlotsCount,
             blockedAppsCount = d.BlockedAppsCount,
             sessionStartTime = d.SessionStartTime?.ToString("o"),

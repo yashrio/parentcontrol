@@ -11,6 +11,9 @@ export const useAppStore = defineStore('app', () => {
   // 所有在线设备
   const onlineDevices = ref<DeviceStatus[]>([])
 
+  // 是否处于配置编辑状态
+  const isConfigEditing = ref(false)
+
   // 应用配置
   const appConfig = ref<AppConfig>({
     deviceId: uni.getStorageSync('deviceId') || '',
@@ -21,6 +24,7 @@ export const useAppStore = defineStore('app', () => {
     monitorIntervalSeconds: 5,
     actionOnTimeLimit: 0,
     timeLimitWarningSeconds: 300,
+    timeLimitActionDelaySeconds: 60,
     timeSlotsCount: 0,
     blockedAppsCount: 0,
   })
@@ -53,7 +57,8 @@ export const useAppStore = defineStore('app', () => {
     deviceStatus.value = status
 
     // 如果更新的是当前选中设备，同步配置到配置表单
-    if (status.deviceId === selectedDeviceId.value) {
+    // 但如果在编辑中，则不自动同步，避免覆盖用户输入
+    if (status.deviceId === selectedDeviceId.value && !isConfigEditing.value) {
       console.log('Selected device status updated, syncing config to form')
       appConfig.value = {
         ...appConfig.value,
@@ -64,6 +69,7 @@ export const useAppStore = defineStore('app', () => {
         monitorIntervalSeconds: status.monitorIntervalSeconds,
         actionOnTimeLimit: status.actionOnTimeLimit,
         timeLimitWarningSeconds: status.timeLimitWarningSeconds,
+        timeLimitActionDelaySeconds: status.timeLimitActionDelaySeconds,
         timeSlotsCount: status.timeSlotsCount,
         blockedAppsCount: status.blockedAppsCount,
       }
@@ -139,6 +145,12 @@ export const useAppStore = defineStore('app', () => {
     saveConfig()
     console.log('Selected device:', deviceId)
 
+    // 如果在编辑中，不自动同步设备配置，避免覆盖用户输入
+    if (isConfigEditing.value) {
+      console.log('Config editing in progress, skipping device config sync')
+      return
+    }
+
     // 同步选中设备的配置到配置表单
     const selectedDevice = onlineDevices.value.find(d => d.deviceId === deviceId)
     if (selectedDevice) {
@@ -152,6 +164,7 @@ export const useAppStore = defineStore('app', () => {
         monitorIntervalSeconds: selectedDevice.monitorIntervalSeconds,
         actionOnTimeLimit: selectedDevice.actionOnTimeLimit,
         timeLimitWarningSeconds: selectedDevice.timeLimitWarningSeconds,
+        timeLimitActionDelaySeconds: selectedDevice.timeLimitActionDelaySeconds,
         timeSlotsCount: selectedDevice.timeSlotsCount,
         blockedAppsCount: selectedDevice.blockedAppsCount,
       }
@@ -200,6 +213,7 @@ export const useAppStore = defineStore('app', () => {
   return {
     deviceStatus,
     onlineDevices,
+    isConfigEditing,
     appConfig,
     usageTime,
     remainingTime,

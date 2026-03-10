@@ -30,6 +30,7 @@ public class SettingsForm : Form
     private Label lblRemaining = null!;
     private ComboBox cmbActionOnLimit = null!;
     private NumericUpDown numWarningSeconds = null!;
+    private NumericUpDown numActionDelaySeconds = null!;
 
     // 时间段控件
     private CheckedListBox lstDays = null!;
@@ -65,7 +66,7 @@ public class SettingsForm : Form
     private void SetupForm()
     {
         Text = "家长控制设置";
-        Size = new Size(600, 500);
+        Size = new Size(600, 580);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -78,7 +79,7 @@ public class SettingsForm : Form
         tabControl = new TabControl
         {
             Location = new Point(10, 10),
-            Size = new Size(565, 400)
+            Size = new Size(565, 470)
         };
 
         InitializeGeneralTab();
@@ -91,14 +92,14 @@ public class SettingsForm : Form
         btnSave = new Button
         {
             Text = "保存设置",
-            Location = new Point(380, 420),
+            Location = new Point(380, 490),
             Size = new Size(85, 28)
         };
 
         btnClose = new Button
         {
             Text = "关闭",
-            Location = new Point(475, 420),
+            Location = new Point(475, 490),
             Size = new Size(85, 28)
         };
 
@@ -224,16 +225,42 @@ public class SettingsForm : Form
             Size = new Size(30, 20)
         };
 
+        var lblActionDelay = new Label
+        {
+            Text = "执行倒计时：",
+            Location = new Point(20, 215),
+            Size = new Size(90, 20),
+            AutoSize = true
+        };
+
+        numActionDelaySeconds = new NumericUpDown
+        {
+            Location = new Point(120, 213),
+            Size = new Size(60, 25),
+            Minimum = 0,
+            Maximum = 300,
+            Value = 60
+        };
+
+        var lblActionDelayHint = new Label
+        {
+            Text = "秒（0表示立即执行）",
+            Location = new Point(180, 215),
+            Size = new Size(140, 20),
+            AutoSize = true
+        };
+
         var lblPassword = new Label
         {
             Text = "修改密码：",
-            Location = new Point(20, 215),
-            Size = new Size(80, 20)
+            Location = new Point(20, 250),
+            Size = new Size(90, 20),
+            AutoSize = true
         };
 
         txtNewPassword = new TextBox
         {
-            Location = new Point(100, 213),
+            Location = new Point(110, 248),
             Size = new Size(150, 25),
             PasswordChar = '●',
             UseSystemPasswordChar = true
@@ -242,13 +269,14 @@ public class SettingsForm : Form
         var lblConfirm = new Label
         {
             Text = "确认密码：",
-            Location = new Point(20, 250),
-            Size = new Size(80, 20)
+            Location = new Point(20, 285),
+            Size = new Size(90, 20),
+            AutoSize = true
         };
 
         txtConfirmPassword = new TextBox
         {
-            Location = new Point(100, 248),
+            Location = new Point(110, 283),
             Size = new Size(150, 25),
             PasswordChar = '●',
             UseSystemPasswordChar = true
@@ -257,36 +285,38 @@ public class SettingsForm : Form
         btnChangePassword = new Button
         {
             Text = "修改密码",
-            Location = new Point(260, 246),
+            Location = new Point(270, 281),
             Size = new Size(85, 28)
         };
 
         var lblCurrentStatus = new Label
         {
             Text = "当前状态：",
-            Location = new Point(20, 300),
-            Size = new Size(80, 20)
+            Location = new Point(20, 330),
+            Size = new Size(90, 20),
+            AutoSize = true
         };
 
         lblStatus = new Label
         {
             Text = "",
-            Location = new Point(100, 300),
-            Size = new Size(400, 20),
+            Location = new Point(110, 330),
+            Size = new Size(420, 20),
             ForeColor = Color.Green
         };
 
         var lblRemainingText = new Label
         {
             Text = "剩余时间：",
-            Location = new Point(20, 330),
-            Size = new Size(80, 20)
+            Location = new Point(20, 360),
+            Size = new Size(90, 20),
+            AutoSize = true
         };
 
         lblRemaining = new Label
         {
             Text = "",
-            Location = new Point(100, 330),
+            Location = new Point(110, 360),
             Size = new Size(200, 20)
         };
 
@@ -296,6 +326,7 @@ public class SettingsForm : Form
             lblMonitorInterval, numMonitorInterval, lblSeconds,
             chkEnableTimeSlotLimit, chkEnableAppBlocking,
             lblAction, cmbActionOnLimit, lblWarning, numWarningSeconds, lblWarningSeconds,
+            lblActionDelay, numActionDelaySeconds, lblActionDelayHint,
             lblPassword, txtNewPassword, lblConfirm, txtConfirmPassword, btnChangePassword,
             lblCurrentStatus, lblStatus, lblRemainingText, lblRemaining
         });
@@ -507,6 +538,7 @@ public class SettingsForm : Form
         // 加载超时动作设置
         cmbActionOnLimit.SelectedIndex = settings.ActionOnTimeLimit == TimeLimitAction.LockScreen ? 0 : 1;
         numWarningSeconds.Value = settings.TimeLimitWarningSeconds;
+        numActionDelaySeconds.Value = settings.TimeLimitActionDelaySeconds;
 
         // 加载时间段
         lstTimeSlots.Items.Clear();
@@ -684,10 +716,11 @@ public class SettingsForm : Form
         _settingsService.Settings.EnableTimeSlotLimit = chkEnableTimeSlotLimit.Checked;
         _settingsService.Settings.EnableAppBlocking = chkEnableAppBlocking.Checked;
         _settingsService.Settings.MonitorIntervalSeconds = (int)numMonitorInterval.Value;
-        _settingsService.Settings.ActionOnTimeLimit = cmbActionOnLimit.SelectedIndex == 0 
-            ? TimeLimitAction.LockScreen 
+        _settingsService.Settings.ActionOnTimeLimit = cmbActionOnLimit.SelectedIndex == 0
+            ? TimeLimitAction.LockScreen
             : TimeLimitAction.Shutdown;
         _settingsService.Settings.TimeLimitWarningSeconds = (int)numWarningSeconds.Value;
+        _settingsService.Settings.TimeLimitActionDelaySeconds = (int)numActionDelaySeconds.Value;
 
         _settingsService.SaveSettings();
 

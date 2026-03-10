@@ -121,6 +121,7 @@ public class DeviceStatus
     public int MonitorIntervalSeconds { get; set; }
     public RemoteActionType ActionOnTimeLimit { get; set; }
     public int TimeLimitWarningSeconds { get; set; }
+    public int TimeLimitActionDelaySeconds { get; set; }
     public int TimeSlotsCount { get; set; }
     public int BlockedAppsCount { get; set; }
 

@@ -195,6 +195,7 @@ export function useDeviceControl() {
       monitorIntervalSeconds: appStore.appConfig.monitorIntervalSeconds,
       actionOnTimeLimit: appStore.appConfig.actionOnTimeLimit,
       timeLimitWarningSeconds: appStore.appConfig.timeLimitWarningSeconds,
+      timeLimitActionDelaySeconds: appStore.appConfig.timeLimitActionDelaySeconds,
       timeSlotsCount: appStore.appConfig.timeSlotsCount,
       blockedAppsCount: appStore.appConfig.blockedAppsCount,
     }

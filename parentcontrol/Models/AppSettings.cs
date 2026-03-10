@@ -72,4 +72,9 @@ public class AppSettings
     /// 超时前提醒时间（秒）
     /// </summary>
     public int TimeLimitWarningSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// 超时后倒计时弹窗时间（秒），0表示立即执行不弹窗
+    /// </summary>
+    public int TimeLimitActionDelaySeconds { get; set; } = 60;
 }

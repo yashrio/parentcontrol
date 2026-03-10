@@ -39,6 +39,7 @@ public class DeviceManager
             existing.MonitorIntervalSeconds = status.MonitorIntervalSeconds;
             existing.ActionOnTimeLimit = status.ActionOnTimeLimit;
             existing.TimeLimitWarningSeconds = status.TimeLimitWarningSeconds;
+            existing.TimeLimitActionDelaySeconds = status.TimeLimitActionDelaySeconds;
             existing.TimeSlotsCount = status.TimeSlotsCount;
             existing.BlockedAppsCount = status.BlockedAppsCount;
 

@@ -10,6 +10,7 @@ public class TimeLimitActionForm : Form
     private readonly TimeLimitAction _action;
     private readonly Action _onExecute;
     private readonly Func<string, bool> _verifyPassword;
+    private readonly int _countdownSeconds;
     private int _countdown;
     private bool _isCancelled;
     private bool _hasExecuted;
@@ -23,12 +24,13 @@ public class TimeLimitActionForm : Form
     public bool IsCancelled => _isCancelled;
     public bool HasExecuted => _hasExecuted;
 
-    public TimeLimitActionForm(TimeLimitAction action, Action onExecute, Func<string, bool> verifyPassword)
+    public TimeLimitActionForm(TimeLimitAction action, Action onExecute, Func<string, bool> verifyPassword, int countdownSeconds)
     {
         _action = action;
         _onExecute = onExecute;
         _verifyPassword = verifyPassword;
-        _countdown = 60; // 60秒倒计时
+        _countdownSeconds = countdownSeconds;
+        _countdown = countdownSeconds;
         _isCancelled = false;
         _hasExecuted = false;
 
@@ -67,7 +69,7 @@ public class TimeLimitActionForm : Form
 
         lblMessage = new Label
         {
-            Text = $"今日使用时间已达上限\n将在60秒后{actionText}",
+            Text = $"今日使用时间已达上限\n将在{_countdownSeconds}秒后{actionText}",
             Location = new Point(70, 20),
             Size = new Size(300, 45),
             Font = new Font("微软雅黑", 11),
@@ -87,8 +89,8 @@ public class TimeLimitActionForm : Form
         {
             Location = new Point(20, 105),
             Size = new Size(360, 25),
-            Maximum = 60,
-            Value = 60,
+            Maximum = _countdownSeconds,
+            Value = _countdownSeconds,
             Style = ProgressBarStyle.Continuous
         };
 
@@ -231,9 +233,16 @@ public class TimeLimitActionForm : Form
     /// <summary>
     /// 显示倒计时窗体并等待执行
     /// </summary>
-    public static void ShowAndExecute(TimeLimitAction action, Action onExecute, Func<string, bool> verifyPassword)
+    public static void ShowAndExecute(TimeLimitAction action, Action onExecute, Func<string, bool> verifyPassword, int countdownSeconds)
     {
-        using var form = new TimeLimitActionForm(action, onExecute, verifyPassword);
+        // 如果倒计时为0，直接执行不显示弹窗
+        if (countdownSeconds <= 0)
+        {
+            onExecute?.Invoke();
+            return;
+        }
+
+        using var form = new TimeLimitActionForm(action, onExecute, verifyPassword, countdownSeconds);
         form.ShowDialog();
     }
 }
