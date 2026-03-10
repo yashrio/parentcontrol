@@ -56,10 +56,7 @@ namespace parentcontrol.Services
 
         private void OnTrackTick(object? sender, EventArgs e)
         {
-            var appInfo = GetCurrentActiveApp();
-            if (appInfo == null || IsSystemProcess(appInfo.ProcessName))
-                return;
-
+            var foregroundAppInfo = GetCurrentActiveApp();
             var now = DateTime.Now;
             var today = DateOnly.FromDateTime(now);
             var usage = _settingsService.Usage;
@@ -70,6 +67,31 @@ namespace parentcontrol.Services
                 _settingsService.LoadUsage();
                 usage = _settingsService.Usage;
             }
+
+            // Track background time for all running apps (excluding foreground app)
+            TrackBackgroundTime(foregroundAppInfo, now);
+
+            // Skip if no foreground app or it's a system process
+            if (foregroundAppInfo == null || IsSystemProcess(foregroundAppInfo.ProcessName))
+            {
+                _lastProcessName = foregroundAppInfo?.ProcessName;
+                _lastActiveTime = now;
+                return;
+            }
+
+            // Track foreground app
+            TrackForegroundApp(foregroundAppInfo, now);
+
+            _lastProcessName = foregroundAppInfo.ProcessName;
+            _lastActiveTime = now;
+
+            // Save every 30 seconds or on app switch
+            MaybeSaveUsage();
+        }
+
+        private void TrackForegroundApp(AppInfo appInfo, DateTime now)
+        {
+            var usage = _settingsService.Usage;
 
             // Find or create app usage record
             var appUsage = usage.AppUsages.FirstOrDefault(a =>
@@ -107,18 +129,59 @@ namespace parentcontrol.Services
                 appUsage.Sessions.Add(currentSession);
             }
 
-            // Calculate elapsed time
+            // Calculate elapsed time for foreground
             var elapsed = (int)(now - _lastActiveTime).TotalSeconds;
             if (elapsed > 0 && elapsed < 60)
             {
-                appUsage.TotalSeconds += elapsed;
+                appUsage.ForegroundSeconds += elapsed;
             }
+        }
 
-            _lastProcessName = appInfo.ProcessName;
-            _lastActiveTime = now;
+        private void TrackBackgroundTime(AppInfo? foregroundApp, DateTime now)
+        {
+            var usage = _settingsService.Usage;
+            var elapsed = (int)(now - _lastActiveTime).TotalSeconds;
 
-            // Save every 30 seconds or on app switch
-            MaybeSaveUsage();
+            if (elapsed <= 0 || elapsed >= 60)
+                return;
+
+            // Get all running processes that are tracked apps
+            foreach (var appUsage in usage.AppUsages)
+            {
+                // Skip the foreground app (handled separately)
+                if (foregroundApp != null &&
+                    appUsage.ProcessName.Equals(foregroundApp.ProcessName, StringComparison.OrdinalIgnoreCase))
+                {
+                    appUsage.IsActive = true;
+                    continue;
+                }
+
+                // Check if this app is still running
+                if (IsProcessRunning(appUsage.ProcessName))
+                {
+                    // App is running but not in foreground - track background time
+                    appUsage.BackgroundSeconds += elapsed;
+                    appUsage.IsActive = false;
+                }
+                else
+                {
+                    // App is not running - ensure it's marked inactive
+                    appUsage.IsActive = false;
+                }
+            }
+        }
+
+        private bool IsProcessRunning(string processName)
+        {
+            try
+            {
+                var processes = Process.GetProcessesByName(processName);
+                return processes.Length > 0;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private void EndAppSession(string processName, DateTime endTime)

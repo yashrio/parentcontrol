@@ -31,9 +31,19 @@ public class AppUsageItem
     public DateTime LastActiveTime { get; set; }
 
     /// <summary>
-    /// 累计使用时长（秒）
+    /// 前台使用时长（秒）- 应用处于活动窗口的时间
     /// </summary>
-    public int TotalSeconds { get; set; }
+    public int ForegroundSeconds { get; set; }
+
+    /// <summary>
+    /// 后台使用时长（秒）- 进程运行但不在前台的时间
+    /// </summary>
+    public int BackgroundSeconds { get; set; }
+
+    /// <summary>
+    /// 累计使用时长（秒）- 前台+后台
+    /// </summary>
+    public int TotalSeconds => ForegroundSeconds + BackgroundSeconds;
 
     /// <summary>
     /// 使用时间段列表
@@ -46,19 +56,28 @@ public class AppUsageItem
     public bool IsActive { get; set; }
 
     /// <summary>
-    /// 格式化显示时长
+    /// 格式化显示总时长
     /// </summary>
-    public string FormattedUsage
+    public string FormattedUsage => FormatDuration(TotalSeconds);
+
+    /// <summary>
+    /// 格式化显示前台时长
+    /// </summary>
+    public string FormattedForegroundUsage => FormatDuration(ForegroundSeconds);
+
+    /// <summary>
+    /// 格式化显示后台时长
+    /// </summary>
+    public string FormattedBackgroundUsage => FormatDuration(BackgroundSeconds);
+
+    private static string FormatDuration(int seconds)
     {
-        get
+        var hours = seconds / 3600;
+        var minutes = (seconds % 3600) / 60;
+        if (hours > 0)
         {
-            var hours = TotalSeconds / 3600;
-            var minutes = (TotalSeconds % 3600) / 60;
-            if (hours > 0)
-            {
-                return $"{hours}小时{minutes}分";
-            }
-            return $"{minutes}分钟";
+            return $"{hours}小时{minutes}分";
         }
+        return $"{minutes}分钟";
     }
 }

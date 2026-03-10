@@ -95,9 +95,9 @@ namespace parentcontrol.Forms
             _lblSummary = new Label
             {
                 Dock = DockStyle.Top,
-                Height = 30,
+                Height = 40,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(10, 0, 0, 0),
+                Padding = new Padding(10, 5, 0, 5),
                 Font = new Font(Font.FontFamily, 10, FontStyle.Regular)
             };
             Controls.Add(_lblSummary);
@@ -121,6 +121,13 @@ namespace parentcontrol.Forms
 
             Controls.Add(buttonPanel);
 
+            // ListView container panel with padding
+            var listContainer = new Panel
+            {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(0, 85, 0, 0)
+            };
+
             // ListView in the middle
             _appListView = new ListView
             {
@@ -132,13 +139,16 @@ namespace parentcontrol.Forms
             };
 
             _appListView.Columns.Add("排名", 50, HorizontalAlignment.Center);
-            _appListView.Columns.Add("应用名称", 250, HorizontalAlignment.Left);
-            _appListView.Columns.Add("进程名", 120, HorizontalAlignment.Left);
-            _appListView.Columns.Add("使用时长", 100, HorizontalAlignment.Center);
-            _appListView.Columns.Add("状态", 80, HorizontalAlignment.Center);
-            _appListView.Columns.Add("首次使用", 120, HorizontalAlignment.Center);
+            _appListView.Columns.Add("应用名称", 200, HorizontalAlignment.Left);
+            _appListView.Columns.Add("进程名", 100, HorizontalAlignment.Left);
+            _appListView.Columns.Add("前台时长", 80, HorizontalAlignment.Center);
+            _appListView.Columns.Add("后台时长", 80, HorizontalAlignment.Center);
+            _appListView.Columns.Add("总时长", 80, HorizontalAlignment.Center);
+            _appListView.Columns.Add("状态", 60, HorizontalAlignment.Center);
+            _appListView.Columns.Add("首次使用", 110, HorizontalAlignment.Center);
 
-            Controls.Add(_appListView);
+            listContainer.Controls.Add(_appListView);
+            Controls.Add(listContainer);
 
             // Auto-refresh timer (every 5 seconds) - only for today
             _refreshTimer = new System.Windows.Forms.Timer { Interval = 5000 };
@@ -234,6 +244,8 @@ namespace parentcontrol.Forms
                 var item = new ListViewItem(rank.ToString());
                 item.SubItems.Add(app.AppName);
                 item.SubItems.Add(app.ProcessName);
+                item.SubItems.Add(app.FormattedForegroundUsage);
+                item.SubItems.Add(app.FormattedBackgroundUsage);
                 item.SubItems.Add(app.FormattedUsage);
                 item.SubItems.Add(app.IsActive && !_isHistoryMode ? "活跃" : "-");
                 item.SubItems.Add(app.FirstStartTime.ToString("MM-dd HH:mm"));
@@ -256,15 +268,19 @@ namespace parentcontrol.Forms
             int totalApps = sortedApps.Count;
             int activeApps = _isHistoryMode ? 0 : sortedApps.Count(a => a.IsActive);
             int totalSeconds = sortedApps.Sum(a => a.TotalSeconds);
+            int totalForegroundSeconds = sortedApps.Sum(a => a.ForegroundSeconds);
+            int totalBackgroundSeconds = sortedApps.Sum(a => a.BackgroundSeconds);
             var totalDuration = FormatDuration(totalSeconds);
+            var foregroundDuration = FormatDuration(totalForegroundSeconds);
+            var backgroundDuration = FormatDuration(totalBackgroundSeconds);
 
             if (_isHistoryMode)
             {
-                _lblSummary.Text = $"{_datePicker.Value:yyyy-MM-dd} 共使用 {totalApps} 个应用，总时长 {totalDuration}";
+                _lblSummary.Text = $"{_datePicker.Value:yyyy-MM-dd} 共使用 {totalApps} 个应用，总时长 {totalDuration} (前台{foregroundDuration}/后台{backgroundDuration})";
             }
             else
             {
-                _lblSummary.Text = $"今日共使用 {totalApps} 个应用，当前活跃 {activeApps} 个，总时长 {totalDuration}";
+                _lblSummary.Text = $"今日共 {totalApps} 个应用，当前活跃 {activeApps} 个，总时长 {totalDuration} (前台{foregroundDuration}/后台{backgroundDuration})";
             }
 
             if (!_isHistoryMode)

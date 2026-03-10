@@ -140,6 +140,8 @@ public class AppUsageInfo
     public string AppName { get; set; } = string.Empty;
     public string ProcessName { get; set; } = string.Empty;
     public int TotalSeconds { get; set; }
+    public int ForegroundSeconds { get; set; }
+    public int BackgroundSeconds { get; set; }
     public bool IsActive { get; set; }
 }
 
@@ -187,6 +189,8 @@ public class AppUsageItem
     public DateTime FirstStartTime { get; set; }
     public DateTime LastActiveTime { get; set; }
     public int TotalSeconds { get; set; }
+    public int ForegroundSeconds { get; set; }
+    public int BackgroundSeconds { get; set; }
     public List<AppUsageSession> Sessions { get; set; } = new();
     public bool IsActive { get; set; }
 }

@@ -40,6 +40,8 @@ export interface AppUsageInfo {
   appName: string
   processName: string
   totalSeconds: number
+  foregroundSeconds: number
+  backgroundSeconds: number
   isActive: boolean
 }
 
@@ -123,6 +125,8 @@ export interface AppUsageItem {
   firstStartTime: string
   lastActiveTime: string
   totalSeconds: number
+  foregroundSeconds: number
+  backgroundSeconds: number
   sessions: AppUsageSession[]
   isActive: boolean
 }

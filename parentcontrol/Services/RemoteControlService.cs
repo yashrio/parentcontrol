@@ -211,6 +211,8 @@ public class RemoteControlService : IDisposable
                     AppName = a.AppName,
                     ProcessName = a.ProcessName,
                     TotalSeconds = a.TotalSeconds,
+                    ForegroundSeconds = a.ForegroundSeconds,
+                    BackgroundSeconds = a.BackgroundSeconds,
                     IsActive = a.IsActive
                 })
                 .OrderByDescending(a => a.TotalSeconds)
