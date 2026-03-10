@@ -12,14 +12,154 @@ internal static class Program
     private static System.Threading.Mutex? _mutex;
 
     /// <summary>
+    /// 尝试在启动前应用待安装的更新
+    /// </summary>
+    private static void TryApplyPendingUpdateAtStartup()
+    {
+        try
+        {
+            var sharedUpdateDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "ParentControl", "Updates");
+            var flagFilePath = Path.Combine(sharedUpdateDir, "update.pending");
+
+            if (!File.Exists(flagFilePath))
+                return;
+
+            // 读取更新信息
+            string? updateFilePath = null;
+            string? targetVersion = null;
+            try
+            {
+                var json = File.ReadAllText(flagFilePath);
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("updateFilePath", out var pathProp))
+                    updateFilePath = pathProp.GetString();
+                if (doc.RootElement.TryGetProperty("version", out var versionProp))
+                    targetVersion = versionProp.GetString();
+            }
+            catch { return; }
+
+            if (string.IsNullOrEmpty(updateFilePath) || !File.Exists(updateFilePath))
+            {
+                // 清理无效的标记文件
+                try { File.Delete(flagFilePath); } catch { }
+                return;
+            }
+
+            // 获取当前 exe 路径
+            var currentExePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
+            if (string.IsNullOrEmpty(currentExePath))
+                return;
+
+            // 尝试替换文件（使用重命名方案，因为运行中的exe无法直接删除）
+            string? backupPath = null;
+            try
+            {
+                var currentExeDir = Path.GetDirectoryName(currentExePath) ?? string.Empty;
+                var currentExeName = Path.GetFileName(currentExePath);
+                backupPath = Path.Combine(currentExeDir, $"{currentExeName}.old");
+
+                // 如果已存在旧版本备份，尝试删除
+                if (File.Exists(backupPath))
+                {
+                    try { File.Delete(backupPath); } catch { }
+                }
+
+                // 1. 重命名当前运行的exe为 .old（这是Windows允许的）
+                File.Move(currentExePath, backupPath);
+
+                // 2. 复制新版本为正式文件名
+                File.Copy(updateFilePath, currentExePath, true);
+
+                // 验证新文件是否存在且大小正确
+                var newFileInfo = new FileInfo(currentExePath);
+                if (!newFileInfo.Exists || newFileInfo.Length == 0)
+                {
+                    throw new IOException("New file verification failed");
+                }
+
+                // 3. 清理标记文件和更新文件
+                try
+                {
+                    File.Delete(flagFilePath);
+                    File.Delete(updateFilePath);
+                }
+                catch { }
+
+                // 4. 启动新版本
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = currentExePath,
+                    UseShellExecute = true,
+                    WorkingDirectory = currentExeDir
+                });
+
+                // 5. 延迟清理旧文件
+                TryCleanupOldFile(backupPath);
+
+                Environment.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                // 更新失败，尝试回滚
+                System.Diagnostics.Debug.WriteLine($"Update failed: {ex.Message}, attempting rollback");
+
+                if (backupPath != null && File.Exists(backupPath) && !File.Exists(currentExePath))
+                {
+                    try
+                    {
+                        File.Move(backupPath, currentExePath);
+                        System.Diagnostics.Debug.WriteLine("Rollback successful");
+                    }
+                    catch (Exception rollbackEx)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"Rollback failed: {rollbackEx.Message}");
+                    }
+                }
+
+                // 继续正常启动（旧版本）
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to apply pending update at startup: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 尝试在后台清理旧版本文件
+    /// </summary>
+    private static void TryCleanupOldFile(string oldFilePath)
+    {
+        try
+        {
+            // 使用 cmd 启动延迟删除（等待当前进程退出后再删除）
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/C timeout /t 3 /nobreak >nul && del \"{oldFilePath}\" /F /Q",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+            };
+            System.Diagnostics.Process.Start(psi);
+        }
+        catch { }
+    }
+
+    /// <summary>
     /// 应用程序的主入口点
     /// </summary>
     [STAThread]
     static void Main()
     {
+        // 首先检查是否有待安装的更新，尝试在启动前应用
+        TryApplyPendingUpdateAtStartup();
+
         // 检查是否已有实例运行
         _mutex = new System.Threading.Mutex(true, MutexName, out bool createdNew);
-        
+
         if (!createdNew)
         {
             // 已有实例运行，直接退出
@@ -64,10 +204,83 @@ internal static class Program
             var appTrackerService = new AppTrackerService(settingsService);
             var monitorService = new MonitorService(settingsService, appTrackerService);
 
-            // 初始化远程控制服务
-            RemoteControlService? remoteControlService = null;
+            // 初始化更新服务
+            UpdateService? updateService = null;
             var remoteControlSettings = new RemoteControlSettings();
             configuration.GetSection("RemoteControl").Bind(remoteControlSettings);
+
+            try
+            {
+                updateService = new UpdateService(loggerFactory.CreateLogger<UpdateService>());
+                if (!string.IsNullOrEmpty(remoteControlSettings.ServerUrl))
+                {
+                    // 从 WebSocket URL 提取基础 URL
+                    var baseUrl = remoteControlSettings.ServerUrl
+                        .Replace("ws://", "http://")
+                        .Replace("wss://", "https://")
+                        .Replace(":5505/ws", ":5505")
+                        .Replace("/ws", "");
+                    updateService.SetServerUrl(baseUrl);
+                }
+                else
+                {
+                    updateService.SetServerUrl("http://localhost:5505");
+                }
+
+                // 启动时检查更新（后台执行，不阻塞 UI）
+                if (settingsService.Settings.AutoCheckUpdate &&
+                    updateService.ShouldCheckUpdate(settingsService.Settings.LastUpdateCheck, settingsService.Settings.UpdateCheckIntervalHours))
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            var versionInfo = await updateService.CheckForUpdateAsync();
+
+                            if (versionInfo != null &&
+                                versionInfo.Version != settingsService.Settings.SkippedVersion)
+                            {
+                                // 更新最后检查时间
+                                settingsService.Settings.LastUpdateCheck = DateTime.Now;
+                                settingsService.SaveSettings();
+
+                                logger.LogInformation("Update available: {Version}, starting silent download", versionInfo.Version);
+
+                                // 静默下载更新到共享目录
+                                var downloadedPath = await updateService.DownloadUpdateSilentAsync(versionInfo);
+
+                                if (!string.IsNullOrEmpty(downloadedPath))
+                                {
+                                    settingsService.Settings.HasPendingUpdate = true;
+                                    settingsService.Settings.DownloadedVersion = versionInfo.Version;
+                                    settingsService.Settings.UpdateFilePath = downloadedPath;
+                                    settingsService.SaveSettings();
+
+                                    logger.LogInformation("Update {Version} silently downloaded to {Path}",
+                                        versionInfo.Version, downloadedPath);
+                                }
+                            }
+                            else
+                            {
+                                // 更新最后检查时间
+                                settingsService.Settings.LastUpdateCheck = DateTime.Now;
+                                settingsService.SaveSettings();
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogError(ex, "Failed to check for updates during startup");
+                        }
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to initialize update service");
+            }
+
+            // 初始化远程控制服务
+            RemoteControlService? remoteControlService = null;
 
             // 如果配置文件中未设置，则使用 MachineName 和生成 Token
             if (string.IsNullOrEmpty(remoteControlSettings.DeviceId))
@@ -121,7 +334,7 @@ internal static class Program
             }
 
             // 运行主窗体
-            Application.Run(new MainForm(settingsService, monitorService, remoteControlService));
+            Application.Run(new MainForm(settingsService, monitorService, remoteControlService, updateService));
         }
         finally
         {

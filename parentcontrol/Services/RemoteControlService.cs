@@ -215,10 +215,23 @@ public class RemoteControlService : IDisposable
                 })
                 .OrderByDescending(a => a.TotalSeconds)
                 .Take(10)
-                .ToList()
+                .ToList(),
+
+            // 版本信息
+            Version = GetAppVersion()
         };
 
         return status;
+    }
+
+    /// <summary>
+    /// 获取应用程序版本号
+    /// </summary>
+    private static string GetAppVersion()
+    {
+        var assembly = System.Reflection.Assembly.GetExecutingAssembly();
+        var version = assembly.GetName().Version;
+        return version?.ToString(3) ?? "1.0.0";
     }
 
     /// <summary>

@@ -77,4 +77,51 @@ public class AppSettings
     /// 超时后倒计时弹窗时间（秒），0表示立即执行不弹窗
     /// </summary>
     public int TimeLimitActionDelaySeconds { get; set; } = 60;
+
+    // 自动更新设置
+    /// <summary>
+    /// 是否自动检查更新
+    /// </summary>
+    public bool AutoCheckUpdate { get; set; } = true;
+
+    /// <summary>
+    /// 更新检查间隔（小时）
+    /// </summary>
+    public int UpdateCheckIntervalHours { get; set; } = 24;
+
+    /// <summary>
+    /// 上次检查更新时间
+    /// </summary>
+    public DateTime? LastUpdateCheck { get; set; }
+
+    /// <summary>
+    /// 更新通道（stable, beta）
+    /// </summary>
+    public string UpdateChannel { get; set; } = "stable";
+
+    /// <summary>
+    /// 已跳过的版本号
+    /// </summary>
+    public string SkippedVersion { get; set; } = string.Empty;
+
+    // 静默下载和分离升级设置
+    /// <summary>
+    /// 是否有待安装的新版本
+    /// </summary>
+    public bool HasPendingUpdate { get; set; } = false;
+
+    /// <summary>
+    /// 已下载的版本号
+    /// </summary>
+    public string DownloadedVersion { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 新版本文件路径
+    /// </summary>
+    public string UpdateFilePath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 是否自动安装更新（由SysMonitorPct完成）
+    /// </summary>
+    public bool AutoInstallUpdate { get; set; } = true;
 }

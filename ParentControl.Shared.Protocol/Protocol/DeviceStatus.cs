@@ -127,6 +127,9 @@ public class DeviceStatus
 
     // 应用使用统计
     public List<AppUsageInfo>? AppUsages { get; set; }
+
+    // 版本信息
+    public string? Version { get; set; }
 }
 
 /// <summary>

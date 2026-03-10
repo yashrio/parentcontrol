@@ -46,6 +46,9 @@ public class DeviceManager
             // 更新应用使用统计
             existing.AppUsages = status.AppUsages;
 
+            // 更新版本信息
+            existing.Version = status.Version;
+
             return existing;
         });
 

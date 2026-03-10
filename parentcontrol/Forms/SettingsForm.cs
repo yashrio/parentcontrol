@@ -16,6 +16,7 @@ public class SettingsForm : Form
     private TabPage tabGeneral = null!;
     private TabPage tabTimeSlots = null!;
     private TabPage tabBlockedApps = null!;
+    private TabPage tabAbout = null!;
 
     // 通用设置控件
     private NumericUpDown numMaxMinutes = null!;
@@ -49,13 +50,25 @@ public class SettingsForm : Form
     private ListBox lstBlockedApps = null!;
     private Button btnAddApp = null!;
     private Button btnRemoveApp = null!;
+
+    // 关于页面控件
+    private Label lblVersion = null!;
+    private Label lblCopyright = null!;
+    private TextBox txtDescription = null!;
+    private CheckBox chkAutoCheckUpdate = null!;
+    private NumericUpDown numUpdateInterval = null!;
+    private ComboBox cmbUpdateChannel = null!;
+    private Button btnCheckUpdate = null!;
+    private UpdateService? _updateService;
+
     private Button btnSave = null!;
     private Button btnClose = null!;
 
-    public SettingsForm(SettingsService settingsService, MonitorService monitorService)
+    public SettingsForm(SettingsService settingsService, MonitorService monitorService, UpdateService? updateService = null)
     {
         _settingsService = settingsService;
         _monitorService = monitorService;
+        _updateService = updateService;
 
         SetupForm();
         InitializeComponents();
@@ -85,8 +98,9 @@ public class SettingsForm : Form
         InitializeGeneralTab();
         InitializeTimeSlotsTab();
         InitializeBlockedAppsTab();
+        InitializeAboutTab();
 
-        tabControl.TabPages.AddRange(new[] { tabGeneral, tabTimeSlots, tabBlockedApps });
+        tabControl.TabPages.AddRange(new[] { tabGeneral, tabTimeSlots, tabBlockedApps, tabAbout });
 
         // 底部按钮
         btnSave = new Button
@@ -525,6 +539,150 @@ public class SettingsForm : Form
         });
     }
 
+    private void InitializeAboutTab()
+    {
+        tabAbout = new TabPage("关于");
+
+        // 软件图标/标题区域
+        var lblTitle = new Label
+        {
+            Text = "ParentControl 家长控制",
+            Font = new Font("Microsoft YaHei", 16, FontStyle.Bold),
+            Location = new Point(20, 20),
+            Size = new Size(400, 30),
+            AutoSize = false
+        };
+
+        // 版本号
+        lblVersion = new Label
+        {
+            Text = $"版本：{UpdateService.CurrentVersionString}",
+            Location = new Point(20, 60),
+            Size = new Size(400, 20),
+            AutoSize = false
+        };
+
+        // 版权信息
+        lblCopyright = new Label
+        {
+            Text = "Copyright © 2026 ParentControl Team",
+            Location = new Point(20, 85),
+            Size = new Size(400, 20),
+            AutoSize = false,
+            ForeColor = Color.Gray
+        };
+
+        // 软件说明
+        var lblDescTitle = new Label
+        {
+            Text = "软件说明",
+            Font = new Font("Microsoft YaHei", 9, FontStyle.Bold),
+            Location = new Point(20, 120),
+            Size = new Size(100, 20),
+            AutoSize = false
+        };
+
+        txtDescription = new TextBox
+        {
+            Location = new Point(20, 145),
+            Size = new Size(520, 120),
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+            BackColor = SystemColors.Window,
+            Text = "ParentControl 是一款家长控制软件，帮助家长管理孩子的电脑使用时间。\r\n\r" +
+                   "主要功能：\r\n" +
+                   "• 每日使用时长限制 - 设置孩子每天可以使用电脑的总时长\r\n" +
+                   "• 时间段限制 - 设置允许使用电脑的具体时间段\r\n" +
+                   "• 程序阻止 - 阻止指定程序的运行\r\n" +
+                   "• 自动更新 - 自动检测并下载新版本\r\n" +
+                   "• 远程控制 - 通过手机远程查看状态和控制电脑\r\n\r" +
+                   "使用说明：\r\n" +
+                   "1. 首次运行请设置管理员密码\r\n" +
+                   "2. 配置每日使用时长和允许的时间段\r\n" +
+                   "3. 如需阻止特定程序，添加到禁用程序列表\r\n" +
+                   "4. 程序会在系统托盘运行，双击可打开设置",
+            Font = new Font("Microsoft YaHei", 9)
+        };
+
+        // 自动更新设置区域
+        var grpUpdate = new GroupBox
+        {
+            Text = "自动更新",
+            Location = new Point(20, 280),
+            Size = new Size(520, 120)
+        };
+
+        chkAutoCheckUpdate = new CheckBox
+        {
+            Text = "自动检查更新",
+            Location = new Point(15, 25),
+            Size = new Size(120, 20),
+            AutoSize = false
+        };
+
+        var lblUpdateInterval = new Label
+        {
+            Text = "检查间隔：",
+            Location = new Point(140, 27),
+            Size = new Size(60, 20),
+            AutoSize = false
+        };
+
+        numUpdateInterval = new NumericUpDown
+        {
+            Location = new Point(205, 25),
+            Size = new Size(50, 25),
+            Minimum = 1,
+            Maximum = 168,
+            Value = 24
+        };
+
+        var lblHours = new Label
+        {
+            Text = "小时",
+            Location = new Point(260, 27),
+            Size = new Size(30, 20),
+            AutoSize = false
+        };
+
+        var lblUpdateChannel = new Label
+        {
+            Text = "更新通道：",
+            Location = new Point(15, 55),
+            Size = new Size(70, 20),
+            AutoSize = false
+        };
+
+        cmbUpdateChannel = new ComboBox
+        {
+            Location = new Point(90, 53),
+            Size = new Size(100, 25),
+            DropDownStyle = ComboBoxStyle.DropDownList
+        };
+        cmbUpdateChannel.Items.AddRange(new object[] { "稳定版", "测试版" });
+        cmbUpdateChannel.SelectedIndex = 0;
+
+        btnCheckUpdate = new Button
+        {
+            Text = "立即检查更新",
+            Location = new Point(15, 80),
+            Size = new Size(120, 28)
+        };
+
+        grpUpdate.Controls.AddRange(new Control[]
+        {
+            chkAutoCheckUpdate, lblUpdateInterval,
+            numUpdateInterval, lblHours, lblUpdateChannel,
+            cmbUpdateChannel, btnCheckUpdate
+        });
+
+        tabAbout.Controls.AddRange(new Control[]
+        {
+            lblTitle, lblVersion, lblCopyright, lblDescTitle, txtDescription, grpUpdate
+        });
+    }
+
     private void LoadSettings()
     {
         var settings = _settingsService.Settings;
@@ -553,6 +711,11 @@ public class SettingsForm : Form
         {
             lstBlockedApps.Items.Add(app);
         }
+
+        // 加载更新设置
+        chkAutoCheckUpdate.Checked = settings.AutoCheckUpdate;
+        numUpdateInterval.Value = settings.UpdateCheckIntervalHours;
+        cmbUpdateChannel.SelectedIndex = settings.UpdateChannel == "beta" ? 1 : 0;
 
         // 更新状态
         UpdateStatusDisplay();
@@ -584,6 +747,73 @@ public class SettingsForm : Form
         btnRemoveApp.Click += BtnRemoveApp_Click;
         btnBrowse.Click += BtnBrowse_Click;
         btnChangePassword.Click += BtnChangePassword_Click;
+        btnCheckUpdate.Click += BtnCheckUpdate_Click;
+    }
+
+    private async void BtnCheckUpdate_Click(object? sender, EventArgs e)
+    {
+        if (_updateService == null)
+        {
+            MessageBox.Show("更新服务未初始化", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        btnCheckUpdate.Enabled = false;
+        btnCheckUpdate.Text = "检查中...";
+
+        try
+        {
+            var versionInfo = await _updateService.CheckForUpdateAsync();
+
+            if (versionInfo == null)
+            {
+                MessageBox.Show("当前已是最新版本", "检查更新", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else if (versionInfo.Version == _settingsService.Settings.SkippedVersion)
+            {
+                MessageBox.Show($"发现新版本 {versionInfo.Version}，但已选择跳过", "检查更新", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                // 静默下载，不显示对话框
+                await DownloadAndInstallUpdateAsync(versionInfo);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"检查更新失败：{ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            btnCheckUpdate.Enabled = true;
+            btnCheckUpdate.Text = "立即检查更新";
+        }
+    }
+
+    private async Task DownloadAndInstallUpdateAsync(VersionInfo versionInfo)
+    {
+        // 静默下载到共享目录
+        var downloadedPath = await _updateService!.DownloadUpdateSilentAsync(versionInfo);
+
+        if (!string.IsNullOrEmpty(downloadedPath))
+        {
+            // 更新设置，标记有待安装更新
+            _settingsService.Settings.HasPendingUpdate = true;
+            _settingsService.Settings.DownloadedVersion = versionInfo.Version;
+            _settingsService.Settings.UpdateFilePath = downloadedPath;
+            _settingsService.SaveSettings();
+
+            MessageBox.Show(
+                $"新版本 {versionInfo.Version} 已下载完成。\n\n" +
+                "更新将在程序退出时自动安装。",
+                "下载完成",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        else
+        {
+            MessageBox.Show("下载失败，请检查网络连接", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void BtnAddSlot_Click(object? sender, EventArgs e)
@@ -721,6 +951,9 @@ public class SettingsForm : Form
             : TimeLimitAction.Shutdown;
         _settingsService.Settings.TimeLimitWarningSeconds = (int)numWarningSeconds.Value;
         _settingsService.Settings.TimeLimitActionDelaySeconds = (int)numActionDelaySeconds.Value;
+        _settingsService.Settings.AutoCheckUpdate = chkAutoCheckUpdate.Checked;
+        _settingsService.Settings.UpdateCheckIntervalHours = (int)numUpdateInterval.Value;
+        _settingsService.Settings.UpdateChannel = cmbUpdateChannel.SelectedIndex == 1 ? "beta" : "stable";
 
         _settingsService.SaveSettings();
 

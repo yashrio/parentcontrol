@@ -16,7 +16,9 @@
       "Bash(ls:*)",
       "Bash(rm:*)",
       "Bash(unix2dos:*)",
-      "Bash(dotnet publish:*)"
+      "Bash(dotnet publish:*)",
+      "Bash(find \"D:\\\\sample\\\\parentcontrol\" -name \"*.sln\" 2>/dev/null | head -5)",
+      "Bash(dotnet run:*)"
     ]
   }
 }

@@ -7,4 +7,5 @@
   <Project Path="parentcontrol/parentcontrol.csproj" />
   <Project Path="SysMonitorPct/SysMonitorPct.csproj" />
   <Project Path="TokenGenerator/TokenGenerator.csproj" />
+  <Project Path="ParentControl.Update.Tool/ParentControl.Update.Tool.csproj" />
 </Solution>

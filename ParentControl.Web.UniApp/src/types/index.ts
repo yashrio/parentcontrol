@@ -64,6 +64,7 @@ export interface DeviceStatus {
   timeSlotsCount: number
   blockedAppsCount: number
   appUsages?: AppUsageInfo[]
+  version?: string  // 设备当前版本号
 }
 
 // 状态消息

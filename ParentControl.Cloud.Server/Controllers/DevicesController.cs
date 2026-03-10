@@ -70,7 +70,8 @@ public class DevicesController : ControllerBase
             blockedAppsCount = d.BlockedAppsCount,
             sessionStartTime = d.SessionStartTime?.ToString("o"),
             blockCount = d.BlockCount,
-            appUsages = d.AppUsages
+            appUsages = d.AppUsages,
+            version = d.Version
         }));
     }
     /// <summary>

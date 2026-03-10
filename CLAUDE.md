@@ -8,7 +8,7 @@ ParentControl is a Windows desktop parental control application with remote mana
 
 ## Architecture
 
-The solution consists of 7 projects organized in a client-server architecture:
+The solution consists of 8 projects organized in a client-server architecture:
 
 ### Main Applications (Windows-only)
 - **parentcontrol** - Windows Forms tray application (.NET 10), the main parental control client
@@ -20,6 +20,10 @@ The solution consists of 7 projects organized in a client-server architecture:
 - **ParentControl.Shared.Protocol** - Message types (Heartbeat, Status, Command, Config, Response)
 - **ParentControl.Shared.Cryptography** - AES-256-CBC encryption for messages
 - **ParentControl.Shared.Auth** - HMAC-SHA256 token generation/validation
+
+### Tools
+- **TokenGenerator** - Command-line tool to generate device authentication tokens
+- **ParentControl.Update.Tool** - Command-line tool to generate version.json for auto-updates
 
 ### Mobile/Web UI
 - **ParentControl.Web.UniApp** - uni-app project (Vue 3 + TailwindCSS) providing H5 mobile interface
@@ -55,6 +59,9 @@ dotnet publish parentcontrol/parentcontrol.csproj -c Release -r win-x64 --self-c
 
 # Generate device token
 dotnet run --project TokenGenerator/TokenGenerator.csproj
+
+# Generate version.json for auto-update
+dotnet run --project ParentControl.Update.Tool/ParentControl.Update.Tool.csproj -- -v 1.0.2 -f parentcontrol/bin/Release/net10.0-windows/win-x64/parentcontrol.exe -c "修复Bug，优化性能"
 ```
 
 ### H5 Mobile UI (uni-app)

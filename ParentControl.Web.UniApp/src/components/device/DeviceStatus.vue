@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useSelectedDevice } from '@/composables/useSelectedDevice'
 
 const {
@@ -15,6 +16,11 @@ const {
   isLocked,
   lastSeen,
 } = useSelectedDevice()
+
+// 版本号显示
+const deviceVersion = computed(() => {
+  return selectedDevice.value?.version || '-'
+})
 </script>
 
 <template>
@@ -77,6 +83,17 @@ const {
             >
               {{ remainingTime }}
             </text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 版本号 -->
+      <view class="flex items-center justify-between rounded-xl bg-gray-50 p-4">
+        <view class="flex items-center gap-3">
+          <text class="text-2xl">📦</text>
+          <view class="flex flex-col">
+            <text class="text-sm text-gray-500">版本号</text>
+            <text class="text-lg font-semibold text-gray-800">{{ deviceVersion }}</text>
           </view>
         </view>
       </view>

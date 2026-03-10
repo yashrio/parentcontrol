@@ -13,15 +13,17 @@ public class MainForm : Form
     private readonly SettingsService _settingsService;
     private readonly MonitorService _monitorService;
     private readonly RemoteControlService? _remoteControlService;
+    private readonly UpdateService? _updateService;
     private NotifyIcon? _notifyIcon;
     private ContextMenuStrip? _contextMenu;
     private bool _isExitRequested;
 
-    public MainForm(SettingsService settingsService, MonitorService monitorService, RemoteControlService? remoteControlService = null)
+    public MainForm(SettingsService settingsService, MonitorService monitorService, RemoteControlService? remoteControlService = null, UpdateService? updateService = null)
     {
         _settingsService = settingsService;
         _monitorService = monitorService;
         _remoteControlService = remoteControlService;
+        _updateService = updateService;
 
         SetupForm();
         InitializeNotifyIcon();
@@ -98,6 +100,13 @@ public class MainForm : Form
 
         _contextMenu.Items.Add(new ToolStripSeparator());
 
+        // 检查更新
+        var checkUpdateItem = new ToolStripMenuItem("检查更新...");
+        checkUpdateItem.Click += OnCheckUpdateClick;
+        _contextMenu.Items.Add(checkUpdateItem);
+
+        _contextMenu.Items.Add(new ToolStripSeparator());
+
         // 退出（需要密码）
         var exitItem = new ToolStripMenuItem("退出");
         exitItem.Click += OnExitClick;
@@ -169,7 +178,7 @@ public class MainForm : Form
         // 需要输入密码才能打开设置
         if (PasswordDialog.ShowAndVerify(this, _settingsService.VerifyPassword, "输入密码以访问设置"))
         {
-            using var settingsForm = new SettingsForm(_settingsService, _monitorService);
+            using var settingsForm = new SettingsForm(_settingsService, _monitorService, _updateService);
             settingsForm.ShowDialog(this);
             UpdateNotifyIconText();
         }
@@ -189,10 +198,104 @@ public class MainForm : Form
         {
             _isExitRequested = true;
             _monitorService.Stop();
+
+            // 尝试应用待安装的更新
+            TryApplyPendingUpdate();
+
             _notifyIcon!.Visible = false;
             _notifyIcon.Dispose();
             Application.Exit();
         }
+    }
+
+    /// <summary>
+    /// 尝试应用待安装的更新
+    /// </summary>
+    private void TryApplyPendingUpdate()
+    {
+        try
+        {
+            if (!_settingsService.Settings.HasPendingUpdate ||
+                string.IsNullOrEmpty(_settingsService.Settings.UpdateFilePath) ||
+                !File.Exists(_settingsService.Settings.UpdateFilePath))
+            {
+                return;
+            }
+
+            var currentExePath = Process.GetCurrentProcess().MainModule?.FileName;
+            if (string.IsNullOrEmpty(currentExePath))
+                return;
+
+            var updateFilePath = _settingsService.Settings.UpdateFilePath;
+            var currentExeDir = Path.GetDirectoryName(currentExePath) ?? string.Empty;
+            var currentExeName = Path.GetFileName(currentExePath);
+            var backupPath = Path.Combine(currentExeDir, $"{currentExeName}.old");
+
+            try
+            {
+                // 1. 如果已存在旧备份，尝试删除
+                if (File.Exists(backupPath))
+                {
+                    try { File.Delete(backupPath); } catch { }
+                }
+
+                // 2. 重命名当前 exe 为 .old（运行中的程序可以被重命名）
+                File.Move(currentExePath, backupPath);
+
+                // 3. 复制新版本为正式文件名
+                File.Copy(updateFilePath, currentExePath, true);
+
+                // 4. 清理标记和更新文件
+                _settingsService.Settings.HasPendingUpdate = false;
+                _settingsService.SaveSettings();
+                try { File.Delete(updateFilePath); } catch { }
+
+                // 5. 启动新版本
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = currentExePath,
+                    UseShellExecute = true,
+                    WorkingDirectory = currentExeDir
+                });
+
+                // 6. 后台清理旧文件
+                CleanupOldFileDelayed(backupPath);
+            }
+            catch (IOException)
+            {
+                // 文件被占用，标记为下次启动时更新
+                System.Diagnostics.Debug.WriteLine("File in use, update will be applied on next startup");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // 权限不足
+                System.Diagnostics.Debug.WriteLine("Access denied, update will be applied on next startup");
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to apply pending update: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 延迟清理旧文件
+    /// </summary>
+    private void CleanupOldFileDelayed(string oldFilePath)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/C timeout /t 3 /nobreak >nul && del \"{oldFilePath}\" /F /Q",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            Process.Start(psi);
+        }
+        catch { }
     }
 
     private void OnResetLimitClick(object? sender, EventArgs e)
@@ -202,6 +305,79 @@ public class MainForm : Form
             _monitorService.ResetLockState();
             UpdateNotifyIconText();
             _notifyIcon?.ShowBalloonTip(3000, "家长控制", "限制已重新启用，将继续检测是否超时", ToolTipIcon.Info);
+        }
+    }
+
+    private async void OnCheckUpdateClick(object? sender, EventArgs e)
+    {
+        if (_updateService == null)
+        {
+            _notifyIcon?.ShowBalloonTip(3000, "检查更新", "更新服务未初始化", ToolTipIcon.Warning);
+            return;
+        }
+
+        try
+        {
+            _notifyIcon?.ShowBalloonTip(2000, "检查更新", "正在检查更新...", ToolTipIcon.Info);
+
+            var versionInfo = await _updateService.CheckForUpdateAsync();
+
+            if (versionInfo == null)
+            {
+                _notifyIcon?.ShowBalloonTip(3000, "检查更新", "当前已是最新版本", ToolTipIcon.Info);
+            }
+            else if (versionInfo.Version == _settingsService.Settings.SkippedVersion)
+            {
+                _notifyIcon?.ShowBalloonTip(3000, "检查更新", $"发现新版本 {versionInfo.Version}，但已选择跳过", ToolTipIcon.Info);
+            }
+            else
+            {
+                // 直接静默下载，不显示对话框
+                _notifyIcon?.ShowBalloonTip(2000, "检查更新", $"发现新版本 {versionInfo.Version}，开始后台下载...", ToolTipIcon.Info);
+                await DownloadAndInstallUpdateAsync(versionInfo);
+            }
+        }
+        catch (Exception ex)
+        {
+            _notifyIcon?.ShowBalloonTip(5000, "检查更新失败", ex.Message, ToolTipIcon.Error);
+        }
+    }
+
+    private async void ShowUpdateDialog(VersionInfo versionInfo)
+    {
+        var result = UpdateForm.ShowUpdateDialog(this, versionInfo);
+
+        if (result == UpdateAction.UpdateNow)
+        {
+            await DownloadAndInstallUpdateAsync(versionInfo);
+        }
+        else if (result == UpdateAction.SkipVersion)
+        {
+            _settingsService.Settings.SkippedVersion = versionInfo.Version;
+            _settingsService.SaveSettings();
+        }
+    }
+
+    private async Task DownloadAndInstallUpdateAsync(VersionInfo versionInfo)
+    {
+        // 静默下载到共享目录
+        var downloadedPath = await _updateService!.DownloadUpdateSilentAsync(versionInfo);
+
+        if (!string.IsNullOrEmpty(downloadedPath))
+        {
+            // 更新设置，标记有待安装更新
+            _settingsService.Settings.HasPendingUpdate = true;
+            _settingsService.Settings.DownloadedVersion = versionInfo.Version;
+            _settingsService.Settings.UpdateFilePath = downloadedPath;
+            _settingsService.SaveSettings();
+
+            _notifyIcon?.ShowBalloonTip(5000, "更新就绪",
+                $"新版本 {versionInfo.Version} 已下载，将在下次启动时自动安装。",
+                ToolTipIcon.Info);
+        }
+        else
+        {
+            _notifyIcon?.ShowBalloonTip(5000, "下载失败", "下载更新失败，请检查网络连接", ToolTipIcon.Error);
         }
     }
 
