@@ -634,15 +634,15 @@ public class SettingsForm : Form
             Location = new Point(205, 25),
             Size = new Size(50, 25),
             Minimum = 1,
-            Maximum = 168,
-            Value = 24
+            Maximum = 1440,
+            Value = 5
         };
 
         var lblHours = new Label
         {
-            Text = "小时",
+            Text = "分钟",
             Location = new Point(260, 27),
-            Size = new Size(30, 20),
+            Size = new Size(40, 20),
             AutoSize = false
         };
 
@@ -714,7 +714,7 @@ public class SettingsForm : Form
 
         // 加载更新设置
         chkAutoCheckUpdate.Checked = settings.AutoCheckUpdate;
-        numUpdateInterval.Value = settings.UpdateCheckIntervalHours;
+        numUpdateInterval.Value = settings.UpdateCheckIntervalMinutes;
         cmbUpdateChannel.SelectedIndex = settings.UpdateChannel == "beta" ? 1 : 0;
 
         // 更新状态
@@ -952,7 +952,7 @@ public class SettingsForm : Form
         _settingsService.Settings.TimeLimitWarningSeconds = (int)numWarningSeconds.Value;
         _settingsService.Settings.TimeLimitActionDelaySeconds = (int)numActionDelaySeconds.Value;
         _settingsService.Settings.AutoCheckUpdate = chkAutoCheckUpdate.Checked;
-        _settingsService.Settings.UpdateCheckIntervalHours = (int)numUpdateInterval.Value;
+        _settingsService.Settings.UpdateCheckIntervalMinutes = (int)numUpdateInterval.Value;
         _settingsService.Settings.UpdateChannel = cmbUpdateChannel.SelectedIndex == 1 ? "beta" : "stable";
 
         _settingsService.SaveSettings();

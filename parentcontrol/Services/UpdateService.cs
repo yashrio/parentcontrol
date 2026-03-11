@@ -131,14 +131,14 @@ public class UpdateService
     /// <summary>
     /// 检查是否需要检查更新（基于间隔时间）
     /// </summary>
-    public bool ShouldCheckUpdate(DateTime? lastCheck, int intervalHours)
+    public bool ShouldCheckUpdate(DateTime? lastCheck, int intervalMinutes)
     {
         if (lastCheck == null)
         {
             return true;
         }
 
-        return DateTime.Now - lastCheck.Value >= TimeSpan.FromHours(intervalHours);
+        return DateTime.Now - lastCheck.Value >= TimeSpan.FromMinutes(intervalMinutes);
     }
 
     /// <summary>

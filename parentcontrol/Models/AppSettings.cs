@@ -85,9 +85,9 @@ public class AppSettings
     public bool AutoCheckUpdate { get; set; } = true;
 
     /// <summary>
-    /// 更新检查间隔（小时）
+    /// 更新检查间隔（分钟）
     /// </summary>
-    public int UpdateCheckIntervalHours { get; set; } = 24;
+    public int UpdateCheckIntervalMinutes { get; set; } = 5;
 
     /// <summary>
     /// 上次检查更新时间

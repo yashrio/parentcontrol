@@ -229,7 +229,7 @@ internal static class Program
 
                 // 启动时检查更新（后台执行，不阻塞 UI）
                 if (settingsService.Settings.AutoCheckUpdate &&
-                    updateService.ShouldCheckUpdate(settingsService.Settings.LastUpdateCheck, settingsService.Settings.UpdateCheckIntervalHours))
+                    updateService.ShouldCheckUpdate(settingsService.Settings.LastUpdateCheck, settingsService.Settings.UpdateCheckIntervalMinutes))
                 {
                     _ = Task.Run(async () =>
                     {
