@@ -317,6 +317,37 @@ public class SettingsService : IDisposable
     }
 
     /// <summary>
+    /// 获取当前时间段的剩余秒数（用于时间段限制警告）
+    /// </summary>
+    public int GetTimeSlotRemainingSeconds()
+    {
+        if (!_settings.EnableTimeSlotLimit || _settings.AllowedTimeSlots.Count == 0)
+        {
+            return -1; // 无限制
+        }
+
+        var now = DateTime.Now;
+        var currentTime = TimeOnly.FromDateTime(now);
+
+        // 找到包含当前时间的时间段
+        var currentSlot = _settings.AllowedTimeSlots
+            .Where(s => s.IsCurrentTimeInSlot())
+            .OrderByDescending(s => s.EndTime)
+            .FirstOrDefault();
+
+        if (currentSlot == null)
+        {
+            // 当前不在任何允许的时间段内
+            return 0;
+        }
+
+        // 计算到当前时间段结束的剩余秒数
+        var endDateTime = now.Date.Add(currentSlot.EndTime.ToTimeSpan());
+        var remainingSeconds = (int)(endDateTime - now).TotalSeconds;
+        return Math.Max(0, remainingSeconds);
+    }
+
+    /// <summary>
     /// 哈希密码
     /// </summary>
     public static string HashPassword(string password)

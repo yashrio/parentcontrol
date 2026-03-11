@@ -17,6 +17,7 @@ public class MonitorService : IDisposable
     private bool _isLocked;
     private bool _isSessionLocked;  // Windows 会话是否被锁定（用户手动锁屏）
     private bool _warningShown;
+    private bool _timeSlotWarningShown;  // 时间段警告是否已显示
     private bool _isActionExecuted;
     private DateTime _lastCheckTime;
     /// <summary>
@@ -43,6 +44,11 @@ public class MonitorService : IDisposable
     /// 当即将超时需要警告时触发
     /// </summary>
     public event EventHandler<TimeLimitWarningEventArgs>? TimeLimitWarning;
+
+    /// <summary>
+    /// 当即将超出允许时间段需要警告时触发
+    /// </summary>
+    public event EventHandler<TimeSlotWarningEventArgs>? TimeSlotWarning;
 
     /// <summary>
     /// 当锁定解除时触发（如用户增加时长限制后）
@@ -92,6 +98,7 @@ public class MonitorService : IDisposable
 
         _isRunning = true;
         _warningShown = false;
+        _timeSlotWarningShown = false;
         _isActionExecuted = false;
         _lastCheckTime = DateTime.Now;
         _monitorTimer.Interval = _settingsService.Settings.MonitorIntervalSeconds * 1000;
@@ -107,6 +114,7 @@ public class MonitorService : IDisposable
             _settingsService.LoadUsage();
             _isLocked = false;
             _warningShown = false;
+            _timeSlotWarningShown = false;
             _isActionExecuted = false;
         }
 
@@ -175,6 +183,7 @@ public class MonitorService : IDisposable
             _settingsService.LoadUsage();
             _isLocked = false;
             _warningShown = false;
+            _timeSlotWarningShown = false;
             _isActionExecuted = false;
         }
 
@@ -199,7 +208,10 @@ public class MonitorService : IDisposable
             {
                 _isLocked = true;
                 _isActionExecuted = true;
-                OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
+                OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
+                {
+                    Action = _settingsService.Settings.ActionOnTimeLimit
+                });
             }
         }
         // 不超时且在允许时间段内，解除锁定
@@ -224,6 +236,7 @@ public class MonitorService : IDisposable
 
         _isLocked = false;
         _warningShown = false;
+        _timeSlotWarningShown = false;
         _isActionExecuted = false;
         _lastCheckTime = DateTime.Now;
     }
@@ -252,6 +265,7 @@ public class MonitorService : IDisposable
             _settingsService.LoadUsage();
             _isLocked = false;
             _warningShown = false;
+            _timeSlotWarningShown = false;
             _isActionExecuted = false;
         }
 
@@ -268,11 +282,28 @@ public class MonitorService : IDisposable
         {
             var remainingSeconds = GetRemainingSeconds();
             var warningSeconds = _settingsService.Settings.TimeLimitWarningSeconds;
-            
+
             if (remainingSeconds > 0 && remainingSeconds <= warningSeconds)
             {
                 _warningShown = true;
                 TimeLimitWarning?.Invoke(this, new TimeLimitWarningEventArgs
+                {
+                    RemainingSeconds = remainingSeconds,
+                    Action = _settingsService.Settings.ActionOnTimeLimit
+                });
+            }
+        }
+
+        // 检查是否需要显示时间段即将结束警告
+        if (!_isLocked && !_timeSlotWarningShown && _settingsService.Settings.EnableTimeSlotLimit)
+        {
+            var remainingSeconds = _settingsService.GetTimeSlotRemainingSeconds();
+            var warningSeconds = _settingsService.Settings.TimeLimitWarningSeconds;
+
+            if (remainingSeconds > 0 && remainingSeconds <= warningSeconds)
+            {
+                _timeSlotWarningShown = true;
+                TimeSlotWarning?.Invoke(this, new TimeSlotWarningEventArgs
                 {
                     RemainingSeconds = remainingSeconds,
                     Action = _settingsService.Settings.ActionOnTimeLimit
@@ -418,6 +449,7 @@ public class MonitorService : IDisposable
             _settingsService.LoadUsage();
             _isLocked = false;
             _warningShown = false;
+            _timeSlotWarningShown = false;
             _isActionExecuted = false;
         }
 
@@ -436,7 +468,10 @@ public class MonitorService : IDisposable
             else if (!_settingsService.IsWithinAllowedTime())
             {
                 // 重新触发时间段限制锁屏
-                OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
+                OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
+                {
+                    Action = _settingsService.Settings.ActionOnTimeLimit
+                });
                 // 不再超时，清除锁定状态
                 _isLocked = false;
                 _isActionExecuted = false;
@@ -459,7 +494,10 @@ public class MonitorService : IDisposable
             {
                 _isLocked = true;
                 _isActionExecuted = true;
-                OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs());
+                OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
+                {
+                    Action = _settingsService.Settings.ActionOnTimeLimit
+                });
             }
         }
     }
@@ -549,6 +587,12 @@ public class UsageUpdateEventArgs : EventArgs
 }
 
 public class TimeLimitWarningEventArgs : EventArgs
+{
+    public int RemainingSeconds { get; set; }
+    public TimeLimitAction Action { get; set; }
+}
+
+public class TimeSlotWarningEventArgs : EventArgs
 {
     public int RemainingSeconds { get; set; }
     public TimeLimitAction Action { get; set; }

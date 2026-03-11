@@ -17,6 +17,9 @@ public class MainForm : Form
     private NotifyIcon? _notifyIcon;
     private ContextMenuStrip? _contextMenu;
     private bool _isExitRequested;
+    private bool? _lastNotifiedConnectionState;  // 上次通知的连接状态
+    private DateTime _lastErrorNotificationTime = DateTime.MinValue;  // 上次错误通知时间
+    private string _lastErrorMessage = string.Empty;  // 上次错误消息
 
     public MainForm(SettingsService settingsService, MonitorService monitorService, RemoteControlService? remoteControlService = null, UpdateService? updateService = null)
     {
@@ -42,6 +45,7 @@ public class MainForm : Form
         _monitorService.AppBlocked += OnAppBlocked;
         _monitorService.UsageUpdated += OnUsageUpdated;
         _monitorService.TimeLimitWarning += OnTimeLimitWarning;
+        _monitorService.TimeSlotWarning += OnTimeSlotWarning;
         _monitorService.LockReleased += OnLockReleased;
 
         // 启动监控
@@ -413,10 +417,7 @@ public class MainForm : Form
         // 显示倒计时执行窗体
         TimeLimitActionForm.ShowAndExecute(
             e.Action,
-            () =>
-            {
-                ShowLockScreen("当前不在允许使用的时间段内\n电脑已被锁定。");
-            },
+            () => SystemActionService.ExecuteAction(e.Action),
             _settingsService.VerifyPassword,
             _settingsService.Settings.TimeLimitActionDelaySeconds);
 
@@ -444,6 +445,18 @@ public class MainForm : Form
         }
 
         // 显示倒计时警告窗体
+        TimeLimitWarningForm.ShowWarning(e.Action, e.RemainingSeconds);
+    }
+
+    private void OnTimeSlotWarning(object? sender, TimeSlotWarningEventArgs e)
+    {
+        if (InvokeRequired)
+        {
+            Invoke(() => OnTimeSlotWarning(sender, e));
+            return;
+        }
+
+        // 显示倒计时警告窗体（时间段即将结束）
         TimeLimitWarningForm.ShowWarning(e.Action, e.RemainingSeconds);
     }
 
@@ -573,9 +586,14 @@ public class MainForm : Form
         }
 
         UpdateNotifyIconText();
-        
-        var status = connected ? "在线" : "离线";
-        _notifyIcon?.ShowBalloonTip(3000, "远程控制", $"远程控制已{status}", ToolTipIcon.Info);
+
+        // 只在状态真正变化时通知，避免重复通知
+        if (_lastNotifiedConnectionState != connected)
+        {
+            _lastNotifiedConnectionState = connected;
+            var status = connected ? "在线" : "离线";
+            _notifyIcon?.ShowBalloonTip(3000, "远程控制", $"远程控制已{status}", ToolTipIcon.Info);
+        }
     }
 
     private void OnRemoteConnectionError(object? sender, string error)
@@ -586,7 +604,14 @@ public class MainForm : Form
             return;
         }
 
-        _notifyIcon?.ShowBalloonTip(5000, "远程控制错误", $"连接错误: {error}", ToolTipIcon.Error);
+        // 限制错误通知频率：同一错误5分钟内只通知一次
+        var now = DateTime.Now;
+        if (error != _lastErrorMessage || (now - _lastErrorNotificationTime).TotalMinutes >= 5)
+        {
+            _lastErrorMessage = error;
+            _lastErrorNotificationTime = now;
+            _notifyIcon?.ShowBalloonTip(5000, "远程控制错误", $"连接错误: {error}", ToolTipIcon.Error);
+        }
     }
 
     protected override void Dispose(bool disposing)
