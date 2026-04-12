@@ -18,6 +18,7 @@ public class TimeLimitActionForm : Form
     private Label lblMessage = null!;
     private Label lblCountdown = null!;
     private System.Windows.Forms.Timer countdownTimer = null!;
+    private System.Windows.Forms.Timer taskMgrTimer = null!;
     private ProgressBar progressBar = null!;
     private Button btnCancel = null!;
 
@@ -147,6 +148,49 @@ public class TimeLimitActionForm : Form
         countdownTimer.Start();
     }
 
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        StartTaskManagerBlocker();
+    }
+
+    private void StartTaskManagerBlocker()
+    {
+        // 立即关闭一次已存在的任务管理器
+        KillTaskManagerProcesses();
+
+        taskMgrTimer = new System.Windows.Forms.Timer { Interval = 500 };
+        taskMgrTimer.Tick += (s, e) => KillTaskManagerProcesses();
+        taskMgrTimer.Start();
+    }
+
+    private void StopTaskManagerBlocker()
+    {
+        taskMgrTimer?.Stop();
+        taskMgrTimer?.Dispose();
+        taskMgrTimer = null!;
+    }
+
+    private static void KillTaskManagerProcesses()
+    {
+        try
+        {
+            foreach (var process in System.Diagnostics.Process.GetProcessesByName("Taskmgr"))
+            {
+                try
+                {
+                    process.Kill();
+                }
+                catch { }
+                finally
+                {
+                    process.Dispose();
+                }
+            }
+        }
+        catch { }
+    }
+
     private void CountdownTimer_Tick(object? sender, EventArgs e)
     {
         _countdown--;
@@ -213,6 +257,7 @@ public class TimeLimitActionForm : Form
     {
         if (disposing)
         {
+            StopTaskManagerBlocker();
             countdownTimer?.Dispose();
 
             // 窗体关闭后执行动作

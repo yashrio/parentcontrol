@@ -227,9 +227,8 @@ internal static class Program
                     updateService.SetServerUrl("http://localhost:5505");
                 }
 
-                // 启动时检查更新（后台执行，不阻塞 UI）
-                if (settingsService.Settings.AutoCheckUpdate &&
-                    updateService.ShouldCheckUpdate(settingsService.Settings.LastUpdateCheck, settingsService.Settings.UpdateCheckIntervalMinutes))
+                // 启动时始终检查更新（后台执行，不阻塞 UI）
+                if (settingsService.Settings.AutoCheckUpdate)
                 {
                     _ = Task.Run(async () =>
                     {

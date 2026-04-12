@@ -82,14 +82,28 @@ public class MonitorService
     private void OnFileDeleted(object sender, FileSystemEventArgs e)
     {
         _logger.LogWarning("检测到文件被删除: {Path}", e.FullPath);
+        if (IsUpdateInProgress())
+        {
+            _logger.LogInformation("检测到更新进行中，跳过恢复");
+            return;
+        }
         RestoreAndStart();
     }
 
     private void OnFileChanged(object sender, FileSystemEventArgs e)
     {
-        // 文件变更时更新备份
         _logger.LogInformation("检测到文件变更: {Path}", e.FullPath);
-        Task.Delay(1000).ContinueWith(_ => CreateBackup());
+        // 更新进行中时，延迟更新备份到新版本（不恢复旧版本）
+        var delay = IsUpdateInProgress() ? 5000 : 1000;
+        Task.Delay(delay).ContinueWith(_ =>
+        {
+            if (IsUpdateInProgress())
+            {
+                _logger.LogInformation("更新仍在进行中，延迟更新备份");
+                return;
+            }
+            CreateBackup();
+        });
     }
 
     private void OnFileRenamed(object sender, RenamedEventArgs e)
@@ -97,6 +111,11 @@ public class MonitorService
         _logger.LogWarning("检测到文件被重命名: {OldName} -> {NewName}", e.OldFullPath, e.FullPath);
         if (e.OldFullPath.Equals(_targetExePath, StringComparison.OrdinalIgnoreCase))
         {
+            if (IsUpdateInProgress())
+            {
+                _logger.LogInformation("检测到更新进行中，跳过恢复");
+                return;
+            }
             RestoreAndStart();
         }
     }
@@ -106,6 +125,12 @@ public class MonitorService
     /// </summary>
     public void PerformCheck()
     {
+        // 更新进行中时跳过检查，避免干扰
+        if (IsUpdateInProgress())
+        {
+            return;
+        }
+
         // 检查文件是否存在
         if (!File.Exists(_targetExePath))
         {
@@ -113,12 +138,30 @@ public class MonitorService
             RestoreAndStart();
             return;
         }
-        
+
         // 定期检查进程状态
         if ((DateTime.Now - _lastProcessCheckTime).TotalSeconds >= ProcessCheckIntervalSeconds)
         {
             _lastProcessCheckTime = DateTime.Now;
             CheckAndStartProcess();
+        }
+    }
+
+    /// <summary>
+    /// 检查是否有更新正在进行（通过共享目录的标记文件判断）
+    /// </summary>
+    private bool IsUpdateInProgress()
+    {
+        try
+        {
+            var flagFilePath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "ParentControl", "Updates", "update.pending");
+            return File.Exists(flagFilePath);
+        }
+        catch
+        {
+            return false;
         }
     }
 

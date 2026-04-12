@@ -20,6 +20,8 @@ public class MainForm : Form
     private bool? _lastNotifiedConnectionState;  // 上次通知的连接状态
     private DateTime _lastErrorNotificationTime = DateTime.MinValue;  // 上次错误通知时间
     private string _lastErrorMessage = string.Empty;  // 上次错误消息
+    private System.Windows.Forms.Timer? _autoUpdateTimer;
+    private DateTime _lastAutoCheckTime = DateTime.MinValue;
 
     public MainForm(SettingsService settingsService, MonitorService monitorService, RemoteControlService? remoteControlService = null, UpdateService? updateService = null)
     {
@@ -51,6 +53,9 @@ public class MainForm : Form
 
         // 启动监控
         _monitorService.Start();
+
+        // 启动定期自动检查更新
+        StartAutoUpdateTimer();
     }
 
     private void SetupForm()
@@ -203,6 +208,7 @@ public class MainForm : Form
         {
             _isExitRequested = true;
             _monitorService.Stop();
+            StopAutoUpdateTimer();
 
             // 尝试应用待安装的更新
             TryApplyPendingUpdate();
@@ -232,6 +238,7 @@ public class MainForm : Form
                 return;
 
             var updateFilePath = _settingsService.Settings.UpdateFilePath;
+            var updateFileSize = new FileInfo(updateFilePath).Length;
             var currentExeDir = Path.GetDirectoryName(currentExePath) ?? string.Empty;
             var currentExeName = Path.GetFileName(currentExePath);
             var backupPath = Path.Combine(currentExeDir, $"{currentExeName}.old");
@@ -250,20 +257,39 @@ public class MainForm : Form
                 // 3. 复制新版本为正式文件名
                 File.Copy(updateFilePath, currentExePath, true);
 
-                // 4. 清理标记和更新文件
+                // 4. 验证复制结果
+                var copiedSize = new FileInfo(currentExePath).Length;
+                if (copiedSize != updateFileSize)
+                {
+                    throw new IOException($"文件大小不匹配: 期望 {updateFileSize}, 实际 {copiedSize}");
+                }
+
+                // 5. 清理更新标记和文件
                 _settingsService.Settings.HasPendingUpdate = false;
                 _settingsService.SaveSettings();
                 try { File.Delete(updateFilePath); } catch { }
-
-                // 5. 启动新版本
-                Process.Start(new ProcessStartInfo
+                // 删除 update.pending 标记文件，防止启动时重复更新
+                try
                 {
-                    FileName = currentExePath,
-                    UseShellExecute = true,
-                    WorkingDirectory = currentExeDir
-                });
+                    var flagFile = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                        "ParentControl", "Updates", "update.pending");
+                    if (File.Exists(flagFile)) File.Delete(flagFile);
+                }
+                catch { }
 
-                // 6. 后台清理旧文件
+                // 6. 延迟启动新版本（等待当前进程退出释放 Mutex）
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/C timeout /t 3 /nobreak >nul && start \"\" \"{currentExePath}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                Process.Start(psi);
+
+                // 7. 后台清理旧文件
                 CleanupOldFileDelayed(backupPath);
             }
             catch (IOException)
@@ -313,6 +339,74 @@ public class MainForm : Form
         }
     }
 
+    private void StartAutoUpdateTimer()
+    {
+        if (_updateService == null || !_settingsService.Settings.AutoCheckUpdate)
+            return;
+
+        _autoUpdateTimer = new System.Windows.Forms.Timer { Interval = 60_000 }; // 每分钟检查一次是否到达间隔
+        _autoUpdateTimer.Tick += OnAutoUpdateTimerTick;
+        _autoUpdateTimer.Start();
+    }
+
+    private async void OnAutoUpdateTimerTick(object? sender, EventArgs e)
+    {
+        if (_updateService == null)
+            return;
+
+        var intervalMinutes = _settingsService.Settings.UpdateCheckIntervalMinutes;
+        if (DateTime.Now - _lastAutoCheckTime < TimeSpan.FromMinutes(intervalMinutes))
+            return;
+
+        _lastAutoCheckTime = DateTime.Now;
+
+        try
+        {
+            var versionInfo = await _updateService.CheckForUpdateAsync();
+
+            if (versionInfo != null && versionInfo.Version != _settingsService.Settings.SkippedVersion)
+            {
+                _settingsService.Settings.LastUpdateCheck = DateTime.Now;
+                _settingsService.SaveSettings();
+
+                // 如果本地已下载过该版本，跳过重复下载
+                if (_settingsService.Settings.HasPendingUpdate &&
+                    _settingsService.Settings.DownloadedVersion == versionInfo.Version &&
+                    !string.IsNullOrEmpty(_settingsService.Settings.UpdateFilePath) &&
+                    File.Exists(_settingsService.Settings.UpdateFilePath))
+                {
+                    return;
+                }
+
+                // 静默下载
+                var downloadedPath = await _updateService.DownloadUpdateSilentAsync(versionInfo);
+                if (!string.IsNullOrEmpty(downloadedPath))
+                {
+                    _settingsService.Settings.HasPendingUpdate = true;
+                    _settingsService.Settings.DownloadedVersion = versionInfo.Version;
+                    _settingsService.Settings.UpdateFilePath = downloadedPath;
+                    _settingsService.SaveSettings();
+
+                    _notifyIcon?.ShowBalloonTip(3000, "更新就绪",
+                        $"新版本 {versionInfo.Version} 已下载，将在下次退出时自动安装。", ToolTipIcon.Info);
+                }
+            }
+            else
+            {
+                _settingsService.Settings.LastUpdateCheck = DateTime.Now;
+                _settingsService.SaveSettings();
+            }
+        }
+        catch { }
+    }
+
+    private void StopAutoUpdateTimer()
+    {
+        _autoUpdateTimer?.Stop();
+        _autoUpdateTimer?.Dispose();
+        _autoUpdateTimer = null;
+    }
+
     private async void OnCheckUpdateClick(object? sender, EventArgs e)
     {
         if (_updateService == null)
@@ -337,6 +431,17 @@ public class MainForm : Form
             }
             else
             {
+                // 如果本地已下载过该版本，提示已就绪
+                if (_settingsService.Settings.HasPendingUpdate &&
+                    _settingsService.Settings.DownloadedVersion == versionInfo.Version &&
+                    !string.IsNullOrEmpty(_settingsService.Settings.UpdateFilePath) &&
+                    File.Exists(_settingsService.Settings.UpdateFilePath))
+                {
+                    _notifyIcon?.ShowBalloonTip(3000, "检查更新",
+                        $"新版本 {versionInfo.Version} 已下载，将在下次退出时自动安装。", ToolTipIcon.Info);
+                    return;
+                }
+
                 // 直接静默下载，不显示对话框
                 _notifyIcon?.ShowBalloonTip(2000, "检查更新", $"发现新版本 {versionInfo.Version}，开始后台下载...", ToolTipIcon.Info);
                 await DownloadAndInstallUpdateAsync(versionInfo);
@@ -572,7 +677,8 @@ public class MainForm : Form
         var scenarioText = scenario != null ? $"场景: {scenario.Name}" : "场景: 默认";
 
         // 托盘提示（限制127字符）
-        var toolTipText = $"家长控制 [{remoteStatus}]\n状态: {status}\n剩余: {remaining}\n{scenarioText}\n{rulesText}";
+        var version = UpdateService.CurrentVersionString;
+        var toolTipText = $"家长控制 v{version} [{remoteStatus}]\n状态: {status}\n剩余: {remaining}\n{scenarioText}\n{rulesText}";
         _notifyIcon.Text = toolTipText.Length > 127 ? toolTipText.Substring(0, 124) + "..." : toolTipText;
         
         // 更新菜单项
@@ -647,6 +753,7 @@ public class MainForm : Form
             }
             _settingsService.ScenarioActivated -= OnScenarioActivated;
             _remoteControlService?.Dispose();
+            StopAutoUpdateTimer();
             _notifyIcon?.Dispose();
             _contextMenu?.Dispose();
             _monitorService?.Dispose();
