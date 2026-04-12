@@ -49,6 +49,10 @@ public class DeviceManager
             // 更新版本信息
             existing.Version = status.Version;
 
+            // 更新场景模板信息
+            existing.ScenarioTemplates = status.ScenarioTemplates;
+            existing.ActiveScenarioId = status.ActiveScenarioId;
+
             return existing;
         });
 

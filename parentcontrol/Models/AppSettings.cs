@@ -124,4 +124,15 @@ public class AppSettings
     /// 是否自动安装更新（由SysMonitorPct完成）
     /// </summary>
     public bool AutoInstallUpdate { get; set; } = true;
+
+    // 场景模板设置
+    /// <summary>
+    /// 场景模板列表
+    /// </summary>
+    public List<ScenarioTemplate> ScenarioTemplates { get; set; } = new();
+
+    /// <summary>
+    /// 当前激活的场景ID（null表示使用全局默认配置）
+    /// </summary>
+    public string? ActiveScenarioId { get; set; }
 }

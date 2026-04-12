@@ -248,6 +248,16 @@ public class MonitorService : IDisposable
             return;
         }
 
+        // 获取生效的配置（考虑场景模板）
+        var settings = _settingsService.GetEffectiveSettings();
+
+        // 每30秒输出一次当前使用的配置（避免日志过多）
+        if (_settingsService.Usage.TotalSeconds % 30 == 0)
+        {
+            var scenario = _settingsService.GetActiveScenario();
+            System.Diagnostics.Debug.WriteLine($"[Monitor] Active config: {(scenario?.Name ?? "Default")}, MaxMinutes={settings.MaxDailyMinutes}");
+        }
+
         var now = DateTime.Now;
         var elapsed = (int)(now - _lastCheckTime).TotalSeconds;
         _lastCheckTime = now;
@@ -278,10 +288,10 @@ public class MonitorService : IDisposable
         });
 
         // 检查是否需要显示超时警告
-        if (!_isLocked && !_warningShown && _settingsService.Settings.EnableDailyLimit)
+        if (!_isLocked && !_warningShown && settings.EnableDailyLimit)
         {
             var remainingSeconds = GetRemainingSeconds();
-            var warningSeconds = _settingsService.Settings.TimeLimitWarningSeconds;
+            var warningSeconds = settings.TimeLimitWarningSeconds;
 
             if (remainingSeconds > 0 && remainingSeconds <= warningSeconds)
             {
@@ -289,16 +299,16 @@ public class MonitorService : IDisposable
                 TimeLimitWarning?.Invoke(this, new TimeLimitWarningEventArgs
                 {
                     RemainingSeconds = remainingSeconds,
-                    Action = _settingsService.Settings.ActionOnTimeLimit
+                    Action = settings.ActionOnTimeLimit
                 });
             }
         }
 
         // 检查是否需要显示时间段即将结束警告
-        if (!_isLocked && !_timeSlotWarningShown && _settingsService.Settings.EnableTimeSlotLimit)
+        if (!_isLocked && !_timeSlotWarningShown && settings.EnableTimeSlotLimit)
         {
             var remainingSeconds = _settingsService.GetTimeSlotRemainingSeconds();
-            var warningSeconds = _settingsService.Settings.TimeLimitWarningSeconds;
+            var warningSeconds = settings.TimeLimitWarningSeconds;
 
             if (remainingSeconds > 0 && remainingSeconds <= warningSeconds)
             {
@@ -306,7 +316,7 @@ public class MonitorService : IDisposable
                 TimeSlotWarning?.Invoke(this, new TimeSlotWarningEventArgs
                 {
                     RemainingSeconds = remainingSeconds,
-                    Action = _settingsService.Settings.ActionOnTimeLimit
+                    Action = settings.ActionOnTimeLimit
                 });
             }
         }
@@ -319,7 +329,7 @@ public class MonitorService : IDisposable
             TimeLimitReached?.Invoke(this, new TimeLimitEventArgs
             {
                 UsedMinutes = _settingsService.Usage.TotalSeconds / 60,
-                MaxMinutes = _settingsService.Settings.MaxDailyMinutes
+                MaxMinutes = settings.MaxDailyMinutes
             });
         }
 
@@ -330,20 +340,20 @@ public class MonitorService : IDisposable
             _isActionExecuted = true;
             OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
             {
-                Action = _settingsService.Settings.ActionOnTimeLimit
+                Action = settings.ActionOnTimeLimit
             });
         }
 
         // 检查并阻止禁用的程序
-        if (_settingsService.Settings.EnableAppBlocking)
+        if (settings.EnableAppBlocking)
         {
-            CheckBlockedApps();
+            CheckBlockedApps(settings);
         }
     }
 
-    private void CheckBlockedApps()
+    private void CheckBlockedApps(AppSettings settings)
     {
-        var blockedApps = _settingsService.Settings.BlockedApps
+        var blockedApps = settings.BlockedApps
             .Where(a => a.IsEnabled)
             .ToList();
 

@@ -19,9 +19,11 @@ namespace parentcontrol.Forms
         private System.Windows.Forms.Timer _refreshTimer = null!;
         private Button _btnRefresh = null!;
         private Button _btnHistory = null!;
+        private Button _btnAddToBlocked = null!;
         private DateTimePicker _datePicker = null!;
         private Label _lblSummary = null!;
         private Label _lblDate = null!;
+        private ContextMenuStrip _contextMenu = null!;
         private bool _isHistoryMode = false;
 
         public AppUsageForm(SettingsService settingsService)
@@ -109,12 +111,22 @@ namespace parentcontrol.Forms
                 Height = 50
             };
 
+            _btnAddToBlocked = new Button
+            {
+                Text = "添加到禁用列表",
+                Width = 120,
+                Height = 35,
+                Location = new Point(10, 8)
+            };
+            _btnAddToBlocked.Click += (s, e) => AddSelectedToBlockedList();
+            buttonPanel.Controls.Add(_btnAddToBlocked);
+
             var btnClose = new Button
             {
                 Text = "关闭",
                 Width = 100,
                 Height = 35,
-                Location = new Point(10, 8),
+                Location = new Point(140, 8),
                 DialogResult = DialogResult.Cancel
             };
             buttonPanel.Controls.Add(btnClose);
@@ -146,6 +158,30 @@ namespace parentcontrol.Forms
             _appListView.Columns.Add("总时长", 80, HorizontalAlignment.Center);
             _appListView.Columns.Add("状态", 60, HorizontalAlignment.Center);
             _appListView.Columns.Add("首次使用", 110, HorizontalAlignment.Center);
+
+            // Context menu
+            _contextMenu = new ContextMenuStrip();
+            var addToBlockedItem = new ToolStripMenuItem("添加到禁用列表");
+            addToBlockedItem.Click += (s, e) => AddSelectedToBlockedList();
+
+            var copyNameItem = new ToolStripMenuItem("复制应用名称");
+            copyNameItem.Click += (s, e) => CopyAppName();
+            var copyProcessItem = new ToolStripMenuItem("复制进程名称");
+            copyProcessItem.Click += (s, e) => CopyProcessName();
+
+            _contextMenu.Items.Add(addToBlockedItem);
+            _contextMenu.Items.Add(new ToolStripSeparator());
+            _contextMenu.Items.Add(copyNameItem);
+            _contextMenu.Items.Add(copyProcessItem);
+
+            _appListView.ContextMenuStrip = _contextMenu;
+            _appListView.MouseUp += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Right && _appListView.SelectedItems.Count > 0)
+                {
+                    addToBlockedItem.Enabled = true;
+                }
+            };
 
             listContainer.Controls.Add(_appListView);
             Controls.Add(listContainer);
@@ -286,6 +322,67 @@ namespace parentcontrol.Forms
             if (!_isHistoryMode)
             {
                 Text = $"应用使用统计 - 共 {totalApps} 个应用";
+            }
+        }
+
+        private void AddSelectedToBlockedList()
+        {
+            if (_appListView.SelectedItems.Count == 0)
+            {
+                MessageBox.Show("请先选择一个应用", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // Get the selected app's data from the usage record
+            var selectedItem = _appListView.SelectedItems[0];
+            var appName = selectedItem.SubItems[1].Text;
+            var processName = selectedItem.SubItems[2].Text;
+
+            // Find the app in usage to get executable path
+            DailyUsageRecord usage;
+            if (_isHistoryMode)
+            {
+                var selectedDate = DateOnly.FromDateTime(_datePicker.Value);
+                usage = _settingsService.GetUsageByDate(selectedDate) ?? new DailyUsageRecord { Date = selectedDate };
+            }
+            else
+            {
+                usage = _settingsService.Usage;
+            }
+
+            var appUsage = usage.AppUsages.FirstOrDefault(a =>
+                a.AppName == appName && a.ProcessName == processName);
+            var executablePath = appUsage?.ExecutablePath;
+
+            // Confirm with user
+            var result = MessageBox.Show(
+                $"确定要将以下应用添加到禁用列表吗？\n\n应用名称: {appName}\n进程名: {processName}",
+                "确认添加",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+
+            if (result == DialogResult.Yes)
+            {
+                _settingsService.AddBlockedApp(appName, processName, executablePath);
+                MessageBox.Show("已添加到禁用列表", "成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private void CopyAppName()
+        {
+            if (_appListView.SelectedItems.Count > 0)
+            {
+                var appName = _appListView.SelectedItems[0].SubItems[1].Text;
+                Clipboard.SetText(appName);
+            }
+        }
+
+        private void CopyProcessName()
+        {
+            if (_appListView.SelectedItems.Count > 0)
+            {
+                var processName = _appListView.SelectedItems[0].SubItems[2].Text;
+                Clipboard.SetText(processName);
             }
         }
 

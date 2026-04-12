@@ -220,7 +220,24 @@ public class RemoteControlService : IDisposable
                 .ToList(),
 
             // 版本信息
-            Version = GetAppVersion()
+            Version = GetAppVersion(),
+
+            // 场景模板信息
+            ActiveScenarioId = _settingsService.Settings.ActiveScenarioId,
+            ScenarioTemplates = _settingsService.Settings.ScenarioTemplates
+                .Select(s => new ScenarioTemplateInfo
+                {
+                    Id = s.Id,
+                    Name = s.Name,
+                    Description = s.Description,
+                    IsEnabled = s.IsEnabled,
+                    MaxDailyMinutes = s.MaxDailyMinutes,
+                    EnableDailyLimit = s.EnableDailyLimit,
+                    EnableTimeSlotLimit = s.EnableTimeSlotLimit,
+                    TimeSlotsCount = s.AllowedTimeSlots.Count,
+                    BlockedAppsCount = s.BlockedApps.Count(a => a.IsEnabled)
+                })
+                .ToList()
         };
 
         return status;
@@ -247,6 +264,99 @@ public class RemoteControlService : IDisposable
             _logger.LogInformation($"Config data type: {config.GetType().Name}");
             _logger.LogInformation($"Config data: {System.Text.Json.JsonSerializer.Serialize(config)}");
 
+            // 处理场景激活命令
+            if (config is System.Text.Json.JsonElement jsonElement)
+            {
+                var json = jsonElement.GetRawText();
+                _logger.LogInformation($"Processing config: {json}");
+
+                // 检查是否是场景激活命令
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("type", out var typeProp))
+                {
+                    var configType = typeProp.GetString();
+                    _logger.LogInformation($"Config type: {configType}");
+
+                    if (configType == "activateScenario")
+                    {
+                        _logger.LogInformation("Detected activateScenario command");
+                        if (doc.RootElement.TryGetProperty("scenarioId", out var scenarioIdProp))
+                        {
+                            var scenarioId = scenarioIdProp.GetString();
+                            _logger.LogInformation($"Activating scenario: {scenarioId ?? "(default)"}");
+                            _settingsService.ActivateScenario(scenarioId);
+                            _logger.LogInformation($"Scenario activated successfully: {(scenarioId ?? "default")}");
+                            return;
+                        }
+                        else
+                        {
+                            _logger.LogWarning("activateScenario command received but scenarioId property not found");
+                        }
+                    }
+
+                    // 处理添加场景命令
+                    if (configType == "addScenario")
+                    {
+                        _logger.LogInformation("Detected addScenario command");
+                        if (doc.RootElement.TryGetProperty("scenario", out var scenarioProp))
+                        {
+                            var scenario = System.Text.Json.JsonSerializer.Deserialize<ScenarioTemplate>(scenarioProp.GetRawText(), new JsonSerializerOptions
+                            {
+                                PropertyNameCaseInsensitive = true
+                            });
+                            if (scenario != null)
+                            {
+                                scenario.Id = Guid.NewGuid().ToString();
+                                _settingsService.AddScenario(scenario);
+                                _logger.LogInformation($"Scenario added: {scenario.Name} (ID: {scenario.Id})");
+                                return;
+                            }
+                        }
+                        _logger.LogWarning("addScenario command failed");
+                        return;
+                    }
+
+                    // 处理更新场景命令
+                    if (configType == "updateScenario")
+                    {
+                        _logger.LogInformation("Detected updateScenario command");
+                        if (doc.RootElement.TryGetProperty("scenario", out var updateScenarioProp))
+                        {
+                            var scenario = System.Text.Json.JsonSerializer.Deserialize<ScenarioTemplate>(updateScenarioProp.GetRawText(), new JsonSerializerOptions
+                            {
+                                PropertyNameCaseInsensitive = true
+                            });
+                            if (scenario != null)
+                            {
+                                _settingsService.UpdateScenario(scenario);
+                                _logger.LogInformation($"Scenario updated: {scenario.Name} (ID: {scenario.Id})");
+                                return;
+                            }
+                        }
+                        _logger.LogWarning("updateScenario command failed");
+                        return;
+                    }
+
+                    // 处理删除场景命令
+                    if (configType == "deleteScenario")
+                    {
+                        _logger.LogInformation("Detected deleteScenario command");
+                        if (doc.RootElement.TryGetProperty("scenarioId", out var deleteScenarioIdProp))
+                        {
+                            var scenarioId = deleteScenarioIdProp.GetString();
+                            if (!string.IsNullOrEmpty(scenarioId))
+                            {
+                                _settingsService.DeleteScenario(scenarioId);
+                                _logger.LogInformation($"Scenario deleted: {scenarioId}");
+                                return;
+                            }
+                        }
+                        _logger.LogWarning("deleteScenario command failed");
+                        return;
+                    }
+                }
+            }
+
             AppSettings? newSettings = null;
 
             // 处理不同类型的配置数据
@@ -254,11 +364,11 @@ public class RemoteControlService : IDisposable
             {
                 newSettings = settings;
             }
-            else if (config is System.Text.Json.JsonElement jsonElement)
+            else if (config is System.Text.Json.JsonElement jsonElement2)
             {
                 // 从 JsonElement 反序列化为 AppSettings
-                _logger.LogInformation($"Config is JsonElement, raw text: {jsonElement.GetRawText()}");
-                newSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(jsonElement.GetRawText(), new JsonSerializerOptions
+                _logger.LogInformation($"Config is JsonElement, raw text: {jsonElement2.GetRawText()}");
+                newSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(jsonElement2.GetRawText(), new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true
                 });

@@ -155,6 +155,10 @@ export const useAppStore = defineStore('app', () => {
     const selectedDevice = onlineDevices.value.find(d => d.deviceId === deviceId)
     if (selectedDevice) {
       console.log('Syncing device config to form:', selectedDevice)
+
+      // 更新 deviceStatus 为选中设备的状态
+      deviceStatus.value = selectedDevice
+
       appConfig.value = {
         ...appConfig.value,
         maxDailyMinutes: selectedDevice.maxDailyMinutes,

@@ -71,7 +71,9 @@ public class DevicesController : ControllerBase
             sessionStartTime = d.SessionStartTime?.ToString("o"),
             blockCount = d.BlockCount,
             appUsages = d.AppUsages,
-            version = d.Version
+            version = d.Version,
+            scenarioTemplates = d.ScenarioTemplates,
+            activeScenarioId = d.ActiveScenarioId
         }));
     }
     /// <summary>

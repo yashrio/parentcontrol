@@ -298,6 +298,18 @@ class WebSocketService {
     return this.send(command)
   }
 
+  // 发送通用命令
+  sendCommand(targetDeviceId: string, action: number, data: any): boolean {
+    console.log(`Sending command to device: ${targetDeviceId}, action: ${action}, data:`, data)
+    const command: CommandMessage = {
+      type: 2, // Command
+      deviceId: targetDeviceId,
+      action,
+      data,
+    }
+    return this.send(command)
+  }
+
   // 清理
   destroy() {
     this.disconnect()
@@ -329,5 +341,6 @@ export function useWebSocket() {
     sendShutdown: (targetDeviceId: string) => webSocketService.sendShutdown(targetDeviceId),
     sendConfig: (config: AppConfig) => webSocketService.sendConfig(config),
     sendQueryUsageHistory: (targetDeviceId: string, date: string) => webSocketService.sendQueryUsageHistory(targetDeviceId, date),
+    sendCommand: (targetDeviceId: string, action: number, data: any) => webSocketService.sendCommand(targetDeviceId, action, data),
   }
 }

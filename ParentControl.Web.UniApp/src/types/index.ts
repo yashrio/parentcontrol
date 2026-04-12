@@ -43,6 +43,7 @@ export interface AppUsageInfo {
   foregroundSeconds: number
   backgroundSeconds: number
   isActive: boolean
+  executablePath?: string
 }
 
 // 设备状态
@@ -67,6 +68,22 @@ export interface DeviceStatus {
   blockedAppsCount: number
   appUsages?: AppUsageInfo[]
   version?: string  // 设备当前版本号
+  // 场景模板
+  scenarioTemplates?: ScenarioTemplateInfo[]
+  activeScenarioId?: string
+}
+
+// 场景模板信息（简化版，用于设备状态）
+export interface ScenarioTemplateInfo {
+  id: string
+  name: string
+  description?: string
+  isEnabled: boolean
+  maxDailyMinutes: number
+  enableDailyLimit: boolean
+  enableTimeSlotLimit: boolean
+  timeSlotsCount: number
+  blockedAppsCount: number
 }
 
 // 状态消息
@@ -156,4 +173,53 @@ export interface QueryHistoryResponse extends Message {
   ErrorMessage?: string
   Date: string
   UsageData?: DailyUsageRecord
+}
+
+// 时间段
+export interface TimeSlot {
+  startTime: string  // HH:mm format
+  endTime: string    // HH:mm format
+  daysOfWeek: number[]  // 0=Sunday, 1=Monday, etc.
+  description: string
+}
+
+// 场景中禁用的应用
+export interface BlockedAppInScenario {
+  name: string
+  processName: string
+  executablePath?: string
+  isEnabled: boolean
+  enableBlockTimeSlots: boolean
+  blockTimeSlots: TimeSlot[]
+  blockCount: number
+}
+
+// 场景模板
+export interface ScenarioTemplate {
+  id: string
+  name: string
+  description?: string
+  isEnabled: boolean
+  maxDailyMinutes: number
+  enableDailyLimit: boolean
+  enableTimeSlotLimit: boolean
+  allowedTimeSlots: TimeSlot[]
+  actionOnTimeLimit: RemoteActionType
+  timeLimitWarningSeconds: number
+  timeLimitActionDelaySeconds: number
+  blockedApps: BlockedAppInScenario[]
+}
+
+// 设备完整状态（包含场景信息）
+export interface DeviceStatusExtended extends DeviceStatus {
+  scenarioTemplates?: ScenarioTemplate[]
+  activeScenarioId?: string
+}
+
+// 配置更新请求（支持场景模板）
+export interface ConfigUpdateRequest {
+  type: 'full' | 'scenario' | 'activateScenario'
+  settings?: Partial<AppConfig>
+  scenario?: ScenarioTemplate
+  scenarioId?: string
 }

@@ -130,6 +130,26 @@ public class DeviceStatus
 
     // 版本信息
     public string? Version { get; set; }
+
+    // 场景模板信息
+    public List<ScenarioTemplateInfo>? ScenarioTemplates { get; set; }
+    public string? ActiveScenarioId { get; set; }
+}
+
+/// <summary>
+/// 场景模板信息（用于传输）
+/// </summary>
+public class ScenarioTemplateInfo
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public bool IsEnabled { get; set; }
+    public int MaxDailyMinutes { get; set; }
+    public bool EnableDailyLimit { get; set; }
+    public bool EnableTimeSlotLimit { get; set; }
+    public int TimeSlotsCount { get; set; }
+    public int BlockedAppsCount { get; set; }
 }
 
 /// <summary>

@@ -19,7 +19,8 @@
       "Bash(dotnet publish:*)",
       "Bash(find \"D:\\\\sample\\\\parentcontrol\" -name \"*.sln\" 2>/dev/null | head -5)",
       "Bash(dotnet run:*)",
-      "Bash(dotnet clean:*)"
+      "Bash(dotnet clean:*)",
+      "Bash(pnpm add:*)"
     ]
   }
 }

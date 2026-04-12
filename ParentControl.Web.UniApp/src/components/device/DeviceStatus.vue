@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSelectedDevice } from '@/composables/useSelectedDevice'
+import { useScenarioManager } from '@/composables/useScenarioManager'
 
 const {
   connectionStatusText,
@@ -17,9 +18,33 @@ const {
   lastSeen,
 } = useSelectedDevice()
 
+const {
+  activeScenario,
+  scenarioOptions,
+  isLoading,
+  activateScenario,
+} = useScenarioManager()
+
 // 版本号显示
 const deviceVersion = computed(() => {
   return selectedDevice.value?.version || '-'
+})
+
+// 当前选中的场景值（picker 需要的是索引）
+const selectedScenarioIndex = computed({
+  get: () => {
+    const activeId = selectedDevice.value?.activeScenarioId
+    if (!activeId) return 0 // 默认配置的索引是 0
+    // 找到场景在选项中的索引（+1 因为第一个是默认配置）
+    const index = scenarioOptions.value.findIndex(opt => opt.value === activeId)
+    return index >= 0 ? index : 0
+  },
+  set: (index: number) => {
+    const option = scenarioOptions.value[index]
+    if (option) {
+      activateScenario(option.value || null)
+    }
+  },
 })
 </script>
 
@@ -58,6 +83,37 @@ const deviceVersion = computed(() => {
             </text>
           </view>
         </view>
+      </view>
+
+      <!-- 场景切换 -->
+      <view class="rounded-xl bg-indigo-50 p-4">
+        <view class="mb-2 flex items-center gap-3">
+          <text class="text-2xl">🎭</text>
+          <view class="flex flex-col">
+            <text class="text-sm text-gray-500">使用场景</text>
+          </view>
+        </view>
+        <picker
+          mode="selector"
+          :range="scenarioOptions"
+          range-key="label"
+          :value="selectedScenarioIndex"
+          :disabled="isLoading"
+          @change="(e: any) => selectedScenarioIndex = e.detail.value"
+        >
+          <view class="flex items-center justify-between rounded-lg bg-white px-4 py-3 shadow-sm">
+            <text class="text-base font-medium text-gray-800">
+              {{ activeScenario?.name || '默认配置' }}
+            </text>
+            <view class="flex items-center gap-2">
+              <text v-if="isLoading" class="text-sm text-gray-400">切换中...</text>
+              <text class="text-gray-400">▼</text>
+            </view>
+          </view>
+        </picker>
+        <text v-if="activeScenario?.description" class="mt-2 text-xs text-gray-500">
+          {{ activeScenario.description }}
+        </text>
       </view>
 
       <!-- 今日使用 -->

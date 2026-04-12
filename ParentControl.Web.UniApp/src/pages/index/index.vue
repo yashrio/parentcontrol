@@ -6,6 +6,7 @@ import AppUsageList from '@/components/device/AppUsageList.vue'
 import ConnectionStatus from '@/components/device/ConnectionStatus.vue'
 import DeviceList from '@/components/device/DeviceList.vue'
 import DeviceStatus from '@/components/device/DeviceStatus.vue'
+import ScenarioManager from '@/components/scenario/ScenarioManager.vue'
 import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
 import { useWebSocket } from '@/services/websocket'
 import { useAppStore } from '@/stores/app'
@@ -75,6 +76,9 @@ onUnmounted(() => {
       <template v-else>
         <!-- 当前选中的设备状态 -->
         <DeviceStatus />
+
+        <!-- 场景管理 -->
+        <ScenarioManager />
 
         <!-- 应用使用统计 -->
         <AppUsageList />

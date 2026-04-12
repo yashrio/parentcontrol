@@ -42,6 +42,7 @@ public class SettingsService : IDisposable
     /// 配置变更事件
     /// </summary>
     public event EventHandler? SettingsChanged;
+    public event EventHandler<ScenarioActivatedEventArgs>? ScenarioActivated;
 
     public SettingsService()
     {
@@ -274,8 +275,11 @@ public class SettingsService : IDisposable
     public void AddUsageSeconds(int seconds)
     {
         _usage.TotalSeconds += seconds;
-        _usage.IsOverLimit = _settings.EnableDailyLimit &&
-                             _usage.TotalSeconds >= _settings.MaxDailyMinutes * 60;
+
+        // 使用生效的配置（考虑场景模板）
+        var effectiveSettings = GetEffectiveSettings();
+        _usage.IsOverLimit = effectiveSettings.EnableDailyLimit &&
+                             _usage.TotalSeconds >= effectiveSettings.MaxDailyMinutes * 60;
         SaveUsage();
     }
 
@@ -284,11 +288,14 @@ public class SettingsService : IDisposable
     /// </summary>
     public bool IsOverTimeLimit()
     {
-        if (!_settings.EnableDailyLimit)
+        // 使用生效的配置（考虑场景模板）
+        var effectiveSettings = GetEffectiveSettings();
+
+        if (!effectiveSettings.EnableDailyLimit)
         {
             return false;
         }
-        return _usage.TotalSeconds >= _settings.MaxDailyMinutes * 60;
+        return _usage.TotalSeconds >= effectiveSettings.MaxDailyMinutes * 60;
     }
 
     /// <summary>
@@ -296,11 +303,14 @@ public class SettingsService : IDisposable
     /// </summary>
     public bool IsWithinAllowedTime()
     {
-        if (!_settings.EnableTimeSlotLimit || _settings.AllowedTimeSlots.Count == 0)
+        // 使用生效的配置（考虑场景模板）
+        var effectiveSettings = GetEffectiveSettings();
+
+        if (!effectiveSettings.EnableTimeSlotLimit || effectiveSettings.AllowedTimeSlots.Count == 0)
         {
             return true;
         }
-        return _settings.AllowedTimeSlots.Any(slot => slot.IsCurrentTimeInSlot());
+        return effectiveSettings.AllowedTimeSlots.Any(slot => slot.IsCurrentTimeInSlot());
     }
 
     /// <summary>
@@ -308,11 +318,14 @@ public class SettingsService : IDisposable
     /// </summary>
     public int GetRemainingMinutes()
     {
-        if (!_settings.EnableDailyLimit)
+        // 使用生效的配置（考虑场景模板）
+        var effectiveSettings = GetEffectiveSettings();
+
+        if (!effectiveSettings.EnableDailyLimit)
         {
             return -1; // 无限制
         }
-        var remaining = _settings.MaxDailyMinutes - (_usage.TotalSeconds / 60);
+        var remaining = effectiveSettings.MaxDailyMinutes - (_usage.TotalSeconds / 60);
         return Math.Max(0, remaining);
     }
 
@@ -321,7 +334,10 @@ public class SettingsService : IDisposable
     /// </summary>
     public int GetTimeSlotRemainingSeconds()
     {
-        if (!_settings.EnableTimeSlotLimit || _settings.AllowedTimeSlots.Count == 0)
+        // 使用生效的配置（考虑场景模板）
+        var effectiveSettings = GetEffectiveSettings();
+
+        if (!effectiveSettings.EnableTimeSlotLimit || effectiveSettings.AllowedTimeSlots.Count == 0)
         {
             return -1; // 无限制
         }
@@ -330,7 +346,7 @@ public class SettingsService : IDisposable
         var currentTime = TimeOnly.FromDateTime(now);
 
         // 找到包含当前时间的时间段
-        var currentSlot = _settings.AllowedTimeSlots
+        var currentSlot = effectiveSettings.AllowedTimeSlots
             .Where(s => s.IsCurrentTimeInSlot())
             .OrderByDescending(s => s.EndTime)
             .FirstOrDefault();
@@ -383,7 +399,10 @@ public class SettingsService : IDisposable
     /// </summary>
     public string GetRemainingTimeText()
     {
-        if (!_settings.EnableDailyLimit)
+        // 使用生效的配置（考虑场景模板）
+        var effectiveSettings = GetEffectiveSettings();
+
+        if (!effectiveSettings.EnableDailyLimit)
         {
             return "无限制";
         }
@@ -523,5 +542,198 @@ public class SettingsService : IDisposable
             _isDisposed = true;
             _settingsWatcher?.Dispose();
         }
+    }
+
+    #region 场景模板管理
+
+    /// <summary>
+    /// 激活指定的场景
+    /// </summary>
+    public void ActivateScenario(string? scenarioId)
+    {
+        if (string.IsNullOrEmpty(scenarioId))
+        {
+            // 使用全局默认配置
+            _settings.ActiveScenarioId = null;
+            SaveSettings();
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
+            ScenarioActivated?.Invoke(this, new ScenarioActivatedEventArgs(null, "默认配置"));
+            return;
+        }
+
+        var scenario = _settings.ScenarioTemplates.FirstOrDefault(s => s.Id == scenarioId);
+        if (scenario != null && scenario.IsEnabled)
+        {
+            _settings.ActiveScenarioId = scenarioId;
+            SaveSettings();
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
+            ScenarioActivated?.Invoke(this, new ScenarioActivatedEventArgs(scenarioId, scenario.Name));
+        }
+    }
+
+    /// <summary>
+    /// 获取当前激活的场景
+    /// </summary>
+    public ScenarioTemplate? GetActiveScenario()
+    {
+        if (string.IsNullOrEmpty(_settings.ActiveScenarioId))
+            return null;
+        return _settings.ScenarioTemplates.FirstOrDefault(s => s.Id == _settings.ActiveScenarioId);
+    }
+
+    /// <summary>
+    /// 获取当前生效的配置（考虑场景模板）
+    /// </summary>
+    public AppSettings GetEffectiveSettings()
+    {
+        var scenario = GetActiveScenario();
+        if (scenario == null)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Settings] Using default settings. ActiveScenarioId={_settings.ActiveScenarioId}");
+            return _settings;
+        }
+
+        System.Diagnostics.Debug.WriteLine($"[Settings] Using scenario: {scenario.Name} (ID: {scenario.Id})");
+        System.Diagnostics.Debug.WriteLine($"[Settings] Scenario config: MaxDailyMinutes={scenario.MaxDailyMinutes}, EnableDailyLimit={scenario.EnableDailyLimit}");
+
+        // 创建临时配置对象，应用场景模板的设置
+        var effective = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(_settings));
+        if (effective == null) return _settings;
+
+        // 应用场景模板的设置
+        effective.MaxDailyMinutes = scenario.MaxDailyMinutes;
+        effective.EnableDailyLimit = scenario.EnableDailyLimit;
+        effective.AllowedTimeSlots = scenario.AllowedTimeSlots;
+        effective.EnableTimeSlotLimit = scenario.EnableTimeSlotLimit;
+        effective.ActionOnTimeLimit = scenario.ActionOnTimeLimit;
+        effective.TimeLimitWarningSeconds = scenario.TimeLimitWarningSeconds;
+        effective.TimeLimitActionDelaySeconds = scenario.TimeLimitActionDelaySeconds;
+
+        // 合并全局禁用列表和场景禁用列表
+        var allBlockedApps = new List<BlockedApp>(_settings.BlockedApps.Where(a => a.IsEnabled));
+
+        // 处理场景特定的禁用应用（需要检查时间段）
+        foreach (var app in scenario.BlockedApps.Where(a => a.IsEnabled))
+        {
+            if (app.IsCurrentTimeBlocked())
+            {
+                allBlockedApps.Add(new BlockedApp
+                {
+                    Name = app.Name,
+                    ProcessName = app.ProcessName,
+                    ExecutablePath = app.ExecutablePath,
+                    IsEnabled = true,
+                    BlockCount = app.BlockCount
+                });
+            }
+        }
+
+        effective.BlockedApps = allBlockedApps;
+
+        return effective;
+    }
+
+    /// <summary>
+    /// 添加场景模板
+    /// </summary>
+    public void AddScenario(ScenarioTemplate scenario)
+    {
+        _settings.ScenarioTemplates.Add(scenario);
+        SaveSettings();
+    }
+
+    /// <summary>
+    /// 更新场景模板
+    /// </summary>
+    public void UpdateScenario(ScenarioTemplate scenario)
+    {
+        var index = _settings.ScenarioTemplates.FindIndex(s => s.Id == scenario.Id);
+        if (index >= 0)
+        {
+            _settings.ScenarioTemplates[index] = scenario;
+            SaveSettings();
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>
+    /// 删除场景模板
+    /// </summary>
+    public void DeleteScenario(string scenarioId)
+    {
+        var scenario = _settings.ScenarioTemplates.FirstOrDefault(s => s.Id == scenarioId);
+        if (scenario != null)
+        {
+            _settings.ScenarioTemplates.Remove(scenario);
+            // 如果删除的是当前激活的场景，则切回全局默认配置
+            if (_settings.ActiveScenarioId == scenarioId)
+            {
+                _settings.ActiveScenarioId = null;
+            }
+            SaveSettings();
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>
+    /// 添加应用到禁用列表（从应用使用统计）
+    /// </summary>
+    public void AddBlockedApp(string name, string processName, string? executablePath = null)
+    {
+        // 检查是否已存在
+        var existing = _settings.BlockedApps.FirstOrDefault(a =>
+            a.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
+        if (existing == null)
+        {
+            _settings.BlockedApps.Add(new BlockedApp
+            {
+                Name = name,
+                ProcessName = processName,
+                ExecutablePath = executablePath,
+                IsEnabled = true
+            });
+            SaveSettings();
+        }
+    }
+
+    /// <summary>
+    /// 添加应用到场景的禁用列表
+    /// </summary>
+    public void AddBlockedAppToScenario(string scenarioId, string name, string processName, string? executablePath = null)
+    {
+        var scenario = _settings.ScenarioTemplates.FirstOrDefault(s => s.Id == scenarioId);
+        if (scenario == null) return;
+
+        // 检查是否已存在
+        var existing = scenario.BlockedApps.FirstOrDefault(a =>
+            a.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
+        if (existing == null)
+        {
+            scenario.BlockedApps.Add(new BlockedAppInScenario
+            {
+                Name = name,
+                ProcessName = processName,
+                ExecutablePath = executablePath,
+                IsEnabled = true
+            });
+            SaveSettings();
+        }
+    }
+
+    #endregion
+}
+
+/// <summary>
+/// 场景激活事件参数
+/// </summary>
+public class ScenarioActivatedEventArgs : EventArgs
+{
+    public string? ScenarioId { get; }
+    public string ScenarioName { get; }
+
+    public ScenarioActivatedEventArgs(string? scenarioId, string scenarioName)
+    {
+        ScenarioId = scenarioId;
+        ScenarioName = scenarioName;
     }
 }

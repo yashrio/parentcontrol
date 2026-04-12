@@ -47,6 +47,7 @@ public class MainForm : Form
         _monitorService.TimeLimitWarning += OnTimeLimitWarning;
         _monitorService.TimeSlotWarning += OnTimeSlotWarning;
         _monitorService.LockReleased += OnLockReleased;
+        _settingsService.ScenarioActivated += OnScenarioActivated;
 
         // 启动监控
         _monitorService.Start();
@@ -473,6 +474,20 @@ public class MainForm : Form
         UpdateNotifyIconText();
     }
 
+    private void OnScenarioActivated(object? sender, ScenarioActivatedEventArgs e)
+    {
+        if (InvokeRequired)
+        {
+            Invoke(() => OnScenarioActivated(sender, e));
+            return;
+        }
+
+        // 场景切换成功，显示托盘提示
+        var message = $"已切换到场景: {e.ScenarioName}";
+        _notifyIcon?.ShowBalloonTip(3000, "家长控制", message, ToolTipIcon.Info);
+        UpdateNotifyIconText();
+    }
+
     private void ShowLockScreen(string message)
     {
         // 显示锁屏提示
@@ -518,15 +533,18 @@ public class MainForm : Form
         
         // 构建托盘提示文本（显示规则摘要）
         var rules = new List<string>();
-        
-        if (_settingsService.Settings.EnableDailyLimit)
+
+        // 使用生效的配置（考虑场景模板）
+        var effectiveSettings = _settingsService.GetEffectiveSettings();
+
+        if (effectiveSettings.EnableDailyLimit)
         {
-            rules.Add($"每日{_settingsService.Settings.MaxDailyMinutes}分钟");
+            rules.Add($"每日{effectiveSettings.MaxDailyMinutes}分钟");
         }
-        
-        if (_settingsService.Settings.EnableTimeSlotLimit)
+
+        if (effectiveSettings.EnableTimeSlotLimit)
         {
-            var timeSlots = _settingsService.Settings.AllowedTimeSlots;
+            var timeSlots = effectiveSettings.AllowedTimeSlots;
             if (timeSlots.Count > 0)
             {
                 var slotTexts = timeSlots.Select(s => $"{s.StartTime:HH:mm}-{s.EndTime:HH:mm}").ToList();
@@ -537,20 +555,24 @@ public class MainForm : Form
                 rules.Add("时段限制");
             }
         }
-        
-        if (_settingsService.Settings.EnableAppBlocking)
+
+        if (effectiveSettings.EnableAppBlocking)
         {
-            var count = _settingsService.Settings.BlockedApps.Count(a => a.IsEnabled);
+            var count = effectiveSettings.BlockedApps.Count(a => a.IsEnabled);
             if (count > 0)
             {
                 rules.Add($"禁用{count}个程序");
             }
         }
-        
+
         var rulesText = rules.Count > 0 ? string.Join(" | ", rules) : "无限制";
-        
+
+        // 获取当前场景
+        var scenario = _settingsService.GetActiveScenario();
+        var scenarioText = scenario != null ? $"场景: {scenario.Name}" : "场景: 默认";
+
         // 托盘提示（限制127字符）
-        var toolTipText = $"家长控制 [{remoteStatus}]\n状态: {status}\n剩余: {remaining}\n规则: {rulesText}";
+        var toolTipText = $"家长控制 [{remoteStatus}]\n状态: {status}\n剩余: {remaining}\n{scenarioText}\n{rulesText}";
         _notifyIcon.Text = toolTipText.Length > 127 ? toolTipText.Substring(0, 124) + "..." : toolTipText;
         
         // 更新菜单项
@@ -623,6 +645,7 @@ public class MainForm : Form
                 _remoteControlService.ConnectionStateChanged -= OnRemoteConnectionStateChanged;
                 _remoteControlService.ConnectionError -= OnRemoteConnectionError;
             }
+            _settingsService.ScenarioActivated -= OnScenarioActivated;
             _remoteControlService?.Dispose();
             _notifyIcon?.Dispose();
             _contextMenu?.Dispose();

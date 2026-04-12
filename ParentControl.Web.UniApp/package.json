@@ -61,6 +61,7 @@
     "@dcloudio/uni-mp-weixin": "3.0.0-4080720251210001",
     "@dcloudio/uni-mp-xhs": "3.0.0-4080720251210001",
     "@dcloudio/uni-quickapp-webview": "3.0.0-4080720251210001",
+    "@dcloudio/uni-ui": "^1.5.11",
     "@vue/shared": "3.4.21",
     "@weapp-tailwindcss/merge-v3": "^0.1.6",
     "pinia": "2.2.4",

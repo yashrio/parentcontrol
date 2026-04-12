@@ -1,3 +1,6 @@
+using System.Drawing;
+using System.IO;
+using System.Linq;
 using parentcontrol.Models;
 using parentcontrol.Services;
 
@@ -159,15 +162,15 @@ public class SettingsForm : Form
 
         var lblMonitorInterval = new Label
         {
-            Text = "监控间隔：",
+            Text = "禁用程序监控间隔：",
             Location = new Point(20, 80),
-            Size = new Size(80, 20),
-            AutoSize = true
+            Size = new Size(120, 20),
+            AutoSize = false
         };
 
         numMonitorInterval = new NumericUpDown
         {
-            Location = new Point(100, 78),
+            Location = new Point(140, 78),
             Size = new Size(60, 25),
             Minimum = 1,
             Maximum = 60,
@@ -177,7 +180,7 @@ public class SettingsForm : Form
         var lblSeconds = new Label
         {
             Text = "秒",
-            Location = new Point(165, 80),
+            Location = new Point(205, 80),
             Size = new Size(30, 20),
             AutoSize = true
         };
@@ -334,6 +337,22 @@ public class SettingsForm : Form
             Size = new Size(200, 20)
         };
 
+        var btnScenarioTemplates = new Button
+        {
+            Text = "场景模板管理...",
+            Location = new Point(20, 395),
+            Size = new Size(120, 30)
+        };
+
+        var lblCurrentScenario = new Label
+        {
+            Text = "",
+            Location = new Point(150, 400),
+            Size = new Size(300, 20),
+            ForeColor = Color.Blue,
+            Name = "lblCurrentScenario"
+        };
+
         tabGeneral.Controls.AddRange(new Control[]
         {
             lblDailyLimit, chkEnableDailyLimit, numMaxMinutes, lblMinutes,
@@ -342,7 +361,8 @@ public class SettingsForm : Form
             lblAction, cmbActionOnLimit, lblWarning, numWarningSeconds, lblWarningSeconds,
             lblActionDelay, numActionDelaySeconds, lblActionDelayHint,
             lblPassword, txtNewPassword, lblConfirm, txtConfirmPassword, btnChangePassword,
-            lblCurrentStatus, lblStatus, lblRemainingText, lblRemaining
+            lblCurrentStatus, lblStatus, lblRemainingText, lblRemaining,
+            btnScenarioTemplates, lblCurrentScenario
         });
     }
 
@@ -719,6 +739,7 @@ public class SettingsForm : Form
 
         // 更新状态
         UpdateStatusDisplay();
+        UpdateCurrentScenarioLabel();
     }
 
     private void UpdateStatusDisplay()
@@ -748,6 +769,33 @@ public class SettingsForm : Form
         btnBrowse.Click += BtnBrowse_Click;
         btnChangePassword.Click += BtnChangePassword_Click;
         btnCheckUpdate.Click += BtnCheckUpdate_Click;
+
+        // Find the scenario button we just added
+        var btnScenarioTemplates = tabGeneral.Controls.OfType<Button>()
+            .FirstOrDefault(b => b.Text == "场景模板管理...");
+        if (btnScenarioTemplates != null)
+        {
+            btnScenarioTemplates.Click += (s, e) => OpenScenarioTemplateForm();
+        }
+    }
+
+    private void OpenScenarioTemplateForm()
+    {
+        using var form = new ScenarioTemplateForm(_settingsService);
+        form.ShowDialog(this);
+        UpdateCurrentScenarioLabel();
+    }
+
+    private void UpdateCurrentScenarioLabel()
+    {
+        var lbl = tabGeneral.Controls.OfType<Label>()
+            .FirstOrDefault(l => l.Name == "lblCurrentScenario");
+        if (lbl != null)
+        {
+            var active = _settingsService.GetActiveScenario();
+            lbl.Text = active != null ? $"当前使用: {active.Name}" : "当前使用: 全局默认配置";
+            lbl.ForeColor = active != null ? Color.Blue : Color.Gray;
+        }
     }
 
     private async void BtnCheckUpdate_Click(object? sender, EventArgs e)

@@ -50,13 +50,43 @@ function handleSave() {
   appStore.isConfigEditing = false
 }
 
-// 编辑状态下的输入处理
+// 编辑状态下的输入处理 - 使用字符串避免输入被覆盖
 function handleMaxDailyMinutesChange(e: any) {
-  editForm.value.maxDailyMinutes = Number.parseInt(e.detail.value) || 120
+  const value = e.detail.value
+  // 允许空值，blur时再处理
+  if (value === '' || value === undefined || value === null) {
+    editForm.value.maxDailyMinutes = '' as any
+    return
+  }
+  const num = Number.parseInt(value)
+  if (!Number.isNaN(num) && num >= 0) {
+    editForm.value.maxDailyMinutes = num
+  }
+}
+
+function handleMaxDailyMinutesBlur() {
+  // blur时如果为空则设为默认值
+  if (editForm.value.maxDailyMinutes === '' || editForm.value.maxDailyMinutes === undefined || editForm.value.maxDailyMinutes === null) {
+    editForm.value.maxDailyMinutes = 120
+  }
 }
 
 function handleMonitorIntervalChange(e: any) {
-  editForm.value.monitorIntervalSeconds = Number.parseInt(e.detail.value) || 5
+  const value = e.detail.value
+  if (value === '' || value === undefined || value === null) {
+    editForm.value.monitorIntervalSeconds = '' as any
+    return
+  }
+  const num = Number.parseInt(value)
+  if (!Number.isNaN(num) && num >= 0) {
+    editForm.value.monitorIntervalSeconds = num
+  }
+}
+
+function handleMonitorIntervalBlur() {
+  if (editForm.value.monitorIntervalSeconds === '' || editForm.value.monitorIntervalSeconds === undefined || editForm.value.monitorIntervalSeconds === null) {
+    editForm.value.monitorIntervalSeconds = 5
+  }
 }
 
 function handleActionOnLimitChange(e: any) {
@@ -68,7 +98,21 @@ function handleEnableDailyLimitChange(e: any) {
 }
 
 function handleActionDelayChange(e: any) {
-  editForm.value.timeLimitActionDelaySeconds = Number.parseInt(e.detail.value) || 60
+  const value = e.detail.value
+  if (value === '' || value === undefined || value === null) {
+    editForm.value.timeLimitActionDelaySeconds = '' as any
+    return
+  }
+  const num = Number.parseInt(value)
+  if (!Number.isNaN(num) && num >= 0) {
+    editForm.value.timeLimitActionDelaySeconds = num
+  }
+}
+
+function handleActionDelayBlur() {
+  if (editForm.value.timeLimitActionDelaySeconds === '' || editForm.value.timeLimitActionDelaySeconds === undefined || editForm.value.timeLimitActionDelaySeconds === null) {
+    editForm.value.timeLimitActionDelaySeconds = 60
+  }
 }
 
 // 超时动作文本
@@ -115,6 +159,7 @@ const actionText = computed(() => {
             :value="editForm.maxDailyMinutes"
             class="rounded-lg border border-gray-300 px-3 py-0"
             @input="handleMaxDailyMinutesChange"
+            @blur="handleMaxDailyMinutesBlur"
           >
           <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">分钟</text>
         </view>
@@ -151,6 +196,7 @@ const actionText = computed(() => {
             :value="editForm.monitorIntervalSeconds"
             class="rounded-lg border border-gray-300 px-3 py-0"
             @input="handleMonitorIntervalChange"
+            @blur="handleMonitorIntervalBlur"
           >
           <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">秒</text>
         </view>
@@ -201,6 +247,7 @@ const actionText = computed(() => {
             :value="editForm.timeLimitActionDelaySeconds"
             class="rounded-lg border border-gray-300 px-3 py-0"
             @input="handleActionDelayChange"
+            @blur="handleActionDelayBlur"
           >
           <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">秒（0表示立即执行）</text>
         </view>
