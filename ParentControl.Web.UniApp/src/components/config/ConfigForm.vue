@@ -2,6 +2,9 @@
 import { ref } from 'vue'
 import { useDeviceControl } from '@/composables/useDeviceControl'
 import { useAppStore } from '@/stores/app'
+import type { TimeSlot } from '@/types'
+import UniPopup from '@dcloudio/uni-ui/lib/uni-popup/uni-popup.vue'
+import UniPopupDialog from '@dcloudio/uni-ui/lib/uni-popup-dialog/uni-popup-dialog.vue'
 
 const appStore = useAppStore()
 const { saveConfig } = useDeviceControl()
@@ -10,6 +13,8 @@ const { saveConfig } = useDeviceControl()
 const editForm = ref({
   maxDailyMinutes: 120,
   enableDailyLimit: true,
+  enableTimeSlotLimit: false,
+  allowedTimeSlots: [] as TimeSlot[],
   monitorIntervalSeconds: 5,
   actionOnTimeLimit: 0,
   timeLimitActionDelaySeconds: 60,
@@ -21,6 +26,8 @@ function enterEditMode() {
   editForm.value = {
     maxDailyMinutes: appStore.appConfig.maxDailyMinutes,
     enableDailyLimit: appStore.appConfig.enableDailyLimit,
+    enableTimeSlotLimit: appStore.appConfig.enableTimeSlotLimit,
+    allowedTimeSlots: JSON.parse(JSON.stringify(appStore.appConfig.allowedTimeSlots || [])),
     monitorIntervalSeconds: appStore.appConfig.monitorIntervalSeconds,
     actionOnTimeLimit: appStore.appConfig.actionOnTimeLimit,
     timeLimitActionDelaySeconds: appStore.appConfig.timeLimitActionDelaySeconds,
@@ -40,6 +47,8 @@ function handleSave() {
   appStore.updateConfig({
     maxDailyMinutes: editForm.value.maxDailyMinutes,
     enableDailyLimit: editForm.value.enableDailyLimit,
+    enableTimeSlotLimit: editForm.value.enableTimeSlotLimit,
+    allowedTimeSlots: editForm.value.allowedTimeSlots,
     monitorIntervalSeconds: editForm.value.monitorIntervalSeconds,
     actionOnTimeLimit: editForm.value.actionOnTimeLimit,
     timeLimitActionDelaySeconds: editForm.value.timeLimitActionDelaySeconds,
@@ -50,10 +59,94 @@ function handleSave() {
   appStore.isConfigEditing = false
 }
 
-// 编辑状态下的输入处理 - 使用字符串避免输入被覆盖
+// ============ 时段管理 ============
+const weekDays = ['日', '一', '二', '三', '四', '五', '六']
+const editingTimeSlot = ref<Partial<TimeSlot>>({
+  startTime: '08:00',
+  endTime: '22:00',
+  daysOfWeek: [1, 2, 3, 4, 5],
+  description: '',
+})
+const editingTimeSlotIndex = ref(-1)
+const timeSlotPopupRef = ref<InstanceType<typeof UniPopup>>()
+
+const openAddTimeSlot = () => {
+  editingTimeSlot.value = {
+    startTime: '08:00',
+    endTime: '22:00',
+    daysOfWeek: [1, 2, 3, 4, 5],
+    description: '',
+  }
+  editingTimeSlotIndex.value = -1
+  timeSlotPopupRef.value?.open()
+}
+
+const openEditTimeSlot = (index: number) => {
+  const slot = editForm.value.allowedTimeSlots[index]
+  if (slot) {
+    editingTimeSlot.value = JSON.parse(JSON.stringify(slot))
+    editingTimeSlotIndex.value = index
+    timeSlotPopupRef.value?.open()
+  }
+}
+
+const deleteTimeSlot = (index: number) => {
+  uni.showModal({
+    title: '确认删除',
+    content: '删除该时段？',
+    success: (res) => {
+      if (res.confirm) {
+        editForm.value.allowedTimeSlots.splice(index, 1)
+      }
+    },
+  })
+}
+
+const saveTimeSlot = () => {
+  const slot = editingTimeSlot.value as TimeSlot
+  if (!slot.startTime || !slot.endTime) {
+    uni.showToast({ title: '请填写完整时间', icon: 'none' })
+    return
+  }
+  if (!slot.daysOfWeek || slot.daysOfWeek.length === 0) {
+    uni.showToast({ title: '请至少选择一天', icon: 'none' })
+    return
+  }
+
+  if (editingTimeSlotIndex.value >= 0) {
+    editForm.value.allowedTimeSlots[editingTimeSlotIndex.value] = slot
+  }
+  else {
+    editForm.value.allowedTimeSlots.push(slot)
+  }
+  timeSlotPopupRef.value?.close()
+}
+
+const toggleDayOfWeek = (day: number) => {
+  const days = editingTimeSlot.value.daysOfWeek || []
+  const index = days.indexOf(day)
+  if (index >= 0) {
+    days.splice(index, 1)
+  }
+  else {
+    days.push(day)
+    days.sort()
+  }
+}
+
+const formatDaysOfWeek = (days: number[]) => {
+  if (days.length === 7) return '每天'
+  if (days.length === 0) return '无'
+  return days.map(d => weekDays[d]).join('、')
+}
+
+const handleSlotStartTimeChange = (e: any) => editingTimeSlot.value.startTime = e.detail.value
+const handleSlotEndTimeChange = (e: any) => editingTimeSlot.value.endTime = e.detail.value
+const handleSlotDescriptionChange = (e: any) => editingTimeSlot.value.description = e.detail.value
+
+// ============ 其他输入处理 ============
 function handleMaxDailyMinutesChange(e: any) {
   const value = e.detail.value
-  // 允许空值，blur时再处理
   if (value === '' || value === undefined || value === null) {
     editForm.value.maxDailyMinutes = '' as any
     return
@@ -65,7 +158,6 @@ function handleMaxDailyMinutesChange(e: any) {
 }
 
 function handleMaxDailyMinutesBlur() {
-  // blur时如果为空则设为默认值
   if (editForm.value.maxDailyMinutes === '' || editForm.value.maxDailyMinutes === undefined || editForm.value.maxDailyMinutes === null) {
     editForm.value.maxDailyMinutes = 120
   }
@@ -95,6 +187,10 @@ function handleActionOnLimitChange(e: any) {
 
 function handleEnableDailyLimitChange(e: any) {
   editForm.value.enableDailyLimit = e.detail.value
+}
+
+function handleEnableTimeSlotLimitChange(e: any) {
+  editForm.value.enableTimeSlotLimit = e.detail.value
 }
 
 function handleActionDelayChange(e: any) {
@@ -148,11 +244,9 @@ const actionText = computed(() => {
       <view class="flex flex-col gap-2">
         <text class="text-sm font-medium text-gray-700">每日时长限制</text>
         <view class="flex items-center gap-3">
-          <!-- 查看模式 -->
           <text v-if="!appStore.isConfigEditing" class="text-gray-800">
             {{ appStore.appConfig.maxDailyMinutes }} 分钟
           </text>
-          <!-- 编辑模式 -->
           <input
             v-else
             type="number"
@@ -168,11 +262,9 @@ const actionText = computed(() => {
       <!-- 启用每日时长限制 -->
       <view class="flex items-center justify-between py-2">
         <text class="text-sm font-medium text-gray-700">启用每日时长限制</text>
-        <!-- 查看模式 -->
         <text v-if="!appStore.isConfigEditing" class="text-gray-800">
           {{ appStore.appConfig.enableDailyLimit ? '是' : '否' }}
         </text>
-        <!-- 编辑模式 -->
         <switch
           v-else
           :checked="editForm.enableDailyLimit"
@@ -181,15 +273,61 @@ const actionText = computed(() => {
         />
       </view>
 
+      <!-- 启用时段限制 -->
+      <view class="flex items-center justify-between py-2">
+        <text class="text-sm font-medium text-gray-700">启用时段限制</text>
+        <text v-if="!appStore.isConfigEditing" class="text-gray-800">
+          {{ appStore.appConfig.enableTimeSlotLimit ? '是' : '否' }}
+        </text>
+        <switch
+          v-else
+          :checked="editForm.enableTimeSlotLimit"
+          color="#667eea"
+          @change="handleEnableTimeSlotLimitChange"
+        />
+      </view>
+
+      <!-- 时段列表（查看模式或编辑模式都显示） -->
+      <view v-if="appStore.isConfigEditing ? editForm.enableTimeSlotLimit : appStore.appConfig.enableTimeSlotLimit" class="flex flex-col gap-2">
+        <view class="flex items-center justify-between">
+          <text class="text-sm font-medium text-gray-700">允许使用时段</text>
+          <button
+            v-if="appStore.isConfigEditing"
+            class="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white"
+            @tap="openAddTimeSlot"
+          >
+            + 添加时段
+          </button>
+        </view>
+
+        <view v-if="(appStore.isConfigEditing ? editForm.allowedTimeSlots : appStore.appConfig.allowedTimeSlots || []).length === 0" class="py-3 text-center text-sm text-gray-400">
+          <text>暂无时段</text>
+        </view>
+        <view v-else class="space-y-2">
+          <view
+            v-for="(slot, index) in (appStore.isConfigEditing ? editForm.allowedTimeSlots : appStore.appConfig.allowedTimeSlots || [])"
+            :key="index"
+            class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"
+          >
+            <view class="flex-1">
+              <text class="text-sm font-semibold text-gray-800">{{ slot.startTime }} - {{ slot.endTime }}</text>
+              <text class="ml-2 text-xs text-gray-500">{{ formatDaysOfWeek(slot.daysOfWeek) }}</text>
+            </view>
+            <view v-if="appStore.isConfigEditing" class="flex gap-2">
+              <button class="text-xs text-orange-500" @tap="openEditTimeSlot(index)">编辑</button>
+              <button class="text-xs text-red-500" @tap="deleteTimeSlot(index)">删除</button>
+            </view>
+          </view>
+        </view>
+      </view>
+
       <!-- 监控间隔 -->
       <view class="flex flex-col gap-2">
         <text class="text-sm font-medium text-gray-700">监控间隔</text>
         <view class="flex items-center gap-3">
-          <!-- 查看模式 -->
           <text v-if="!appStore.isConfigEditing" class="text-gray-800">
             {{ appStore.appConfig.monitorIntervalSeconds }} 秒
           </text>
-          <!-- 编辑模式 -->
           <input
             v-else
             type="number"
@@ -205,11 +343,9 @@ const actionText = computed(() => {
       <!-- 超时动作 -->
       <view class="flex flex-col gap-2">
         <text class="text-sm font-medium text-gray-700">超时动作</text>
-        <!-- 查看模式 -->
         <text v-if="!appStore.isConfigEditing" class="text-gray-800">
           {{ appStore.appConfig.actionOnTimeLimit === 0 ? '锁定屏幕' : '关闭电脑' }}
         </text>
-        <!-- 编辑模式 -->
         <picker
           v-else
           mode="selector"
@@ -233,14 +369,12 @@ const actionText = computed(() => {
       <view class="flex flex-col gap-2">
         <text class="text-sm font-medium text-gray-700">执行倒计时（秒）</text>
         <view class="flex items-center gap-3">
-          <!-- 查看模式 -->
           <text v-if="!appStore.isConfigEditing" class="text-gray-800">
             {{ appStore.appConfig.timeLimitActionDelaySeconds }} 秒
             <text class="text-xs text-gray-500">
               ({{ appStore.appConfig.timeLimitActionDelaySeconds === 0 ? '立即执行' : '超时后弹窗倒计时' }})
             </text>
           </text>
-          <!-- 编辑模式 -->
           <input
             v-else
             type="number"
@@ -266,6 +400,60 @@ const actionText = computed(() => {
         保存配置
       </button>
     </view>
+
+    <!-- 时段编辑弹窗 -->
+    <UniPopup ref="timeSlotPopupRef" type="dialog">
+      <UniPopupDialog
+        :title="editingTimeSlotIndex >= 0 ? '编辑时段' : '添加时段'"
+        type="info"
+        :before-close="true"
+        @confirm="saveTimeSlot"
+        @close="timeSlotPopupRef?.close()"
+      >
+        <view class="space-y-5 px-1 py-2">
+          <view class="flex items-center justify-between">
+            <text class="text-sm font-medium text-gray-700">开始时间</text>
+            <picker mode="time" :value="editingTimeSlot.startTime" @change="handleSlotStartTimeChange">
+              <view class="min-w-[100px] rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm text-gray-800">
+                {{ editingTimeSlot.startTime }}
+              </view>
+            </picker>
+          </view>
+          <view class="flex items-center justify-between">
+            <text class="text-sm font-medium text-gray-700">结束时间</text>
+            <picker mode="time" :value="editingTimeSlot.endTime" @change="handleSlotEndTimeChange">
+              <view class="min-w-[100px] rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm text-gray-800">
+                {{ editingTimeSlot.endTime }}
+              </view>
+            </picker>
+          </view>
+          <view>
+            <text class="mb-3 block text-sm font-medium text-gray-700">适用日期</text>
+            <view class="flex justify-center gap-2">
+              <view
+                v-for="(day, index) in weekDays"
+                :key="index"
+                class="flex h-8 w-8 items-center justify-center rounded-full text-xs"
+                :class="editingTimeSlot.daysOfWeek?.includes(index) ? 'bg-indigo-500 text-white' : 'bg-gray-200 text-gray-600'"
+                @tap="toggleDayOfWeek(index)"
+              >
+                {{ day }}
+              </view>
+            </view>
+          </view>
+          <view>
+            <text class="mb-2 block text-sm font-medium text-gray-700">描述</text>
+            <input
+              type="text"
+              :value="editingTimeSlot.description"
+              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
+              placeholder="可选"
+              @input="handleSlotDescriptionChange"
+            >
+          </view>
+        </view>
+      </UniPopupDialog>
+    </UniPopup>
   </view>
 </template>
 

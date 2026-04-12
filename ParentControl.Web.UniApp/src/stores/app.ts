@@ -27,6 +27,7 @@ export const useAppStore = defineStore('app', () => {
     timeLimitActionDelaySeconds: 60,
     timeSlotsCount: 0,
     blockedAppsCount: 0,
+    allowedTimeSlots: [],
   })
 
   // 加载保存的配置

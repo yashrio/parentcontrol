@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { useScenarioManager } from '@/composables/useScenarioManager'
 import { useAppStore } from '@/stores/app'
-import type { ScenarioTemplate, TimeSlot, BlockedAppInScenario, AppUsageInfo } from '@/types'
+import type { ScenarioTemplate, ScenarioTemplateInfo, TimeSlot, BlockedAppInScenario, AppUsageInfo } from '@/types'
 import { RemoteActionType } from '@/types'
 import UniPopup from '@dcloudio/uni-ui/lib/uni-popup/uni-popup.vue'
 import UniPopupDialog from '@dcloudio/uni-ui/lib/uni-popup-dialog/uni-popup-dialog.vue'
@@ -93,8 +93,27 @@ const enterAddMode = () => {
 }
 
 // 进入编辑模式
-const enterEditMode = (scenario: ScenarioTemplate) => {
-  editForm.value = JSON.parse(JSON.stringify(scenario))
+const enterEditMode = (scenario: ScenarioTemplateInfo) => {
+  // 从 ScenarioTemplateInfo 映射到完整的 ScenarioTemplate 编辑表单
+  editForm.value = {
+    id: scenario.id,
+    name: scenario.name,
+    description: scenario.description,
+    isEnabled: scenario.isEnabled,
+    maxDailyMinutes: scenario.maxDailyMinutes,
+    enableDailyLimit: scenario.enableDailyLimit,
+    enableTimeSlotLimit: scenario.enableTimeSlotLimit,
+    allowedTimeSlots: (scenario.allowedTimeSlots || []).map(slot => ({ ...slot })),
+    actionOnTimeLimit: scenario.actionOnTimeLimit ?? 0,
+    timeLimitWarningSeconds: scenario.timeLimitWarningSeconds ?? 300,
+    timeLimitActionDelaySeconds: scenario.timeLimitActionDelaySeconds ?? 60,
+    blockedApps: (scenario.blockedApps || []).map(app => ({
+      ...app,
+      enableBlockTimeSlots: app.enableBlockTimeSlots ?? false,
+      blockTimeSlots: [],
+      blockCount: app.blockCount ?? 0,
+    })),
+  }
   currentEditTab.value = 'basic'
   editMode.value = 'edit'
 }
@@ -449,7 +468,7 @@ const actionText = computed(() => {
               </button>
               <button
                 class="rounded-lg bg-orange-100 px-3 py-1.5 text-xs font-medium text-orange-600 transition-opacity active:opacity-80"
-                @tap.stop="enterEditMode(scenario as ScenarioTemplate)"
+                @tap.stop="enterEditMode(scenario as ScenarioTemplateInfo)"
               >
                 编辑
               </button>

@@ -235,7 +235,26 @@ public class RemoteControlService : IDisposable
                     EnableDailyLimit = s.EnableDailyLimit,
                     EnableTimeSlotLimit = s.EnableTimeSlotLimit,
                     TimeSlotsCount = s.AllowedTimeSlots.Count,
-                    BlockedAppsCount = s.BlockedApps.Count(a => a.IsEnabled)
+                    BlockedAppsCount = s.BlockedApps.Count(a => a.IsEnabled),
+                    AllowedTimeSlots = s.AllowedTimeSlots.Select(ts => new TimeSlotInfo
+                    {
+                        StartTime = ts.StartTime.ToString("HH:mm"),
+                        EndTime = ts.EndTime.ToString("HH:mm"),
+                        DaysOfWeek = ts.DaysOfWeek,
+                        Description = ts.Description
+                    }).ToList(),
+                    BlockedApps = s.BlockedApps.Select(a => new BlockedAppInfo
+                    {
+                        Name = a.Name,
+                        ProcessName = a.ProcessName,
+                        ExecutablePath = a.ExecutablePath,
+                        IsEnabled = a.IsEnabled,
+                        EnableBlockTimeSlots = a.EnableBlockTimeSlots,
+                        BlockCount = a.BlockCount
+                    }).ToList(),
+                    ActionOnTimeLimit = (int)s.ActionOnTimeLimit,
+                    TimeLimitWarningSeconds = s.TimeLimitWarningSeconds,
+                    TimeLimitActionDelaySeconds = s.TimeLimitActionDelaySeconds
                 })
                 .ToList()
         };

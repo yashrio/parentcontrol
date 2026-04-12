@@ -150,6 +150,35 @@ public class ScenarioTemplateInfo
     public bool EnableTimeSlotLimit { get; set; }
     public int TimeSlotsCount { get; set; }
     public int BlockedAppsCount { get; set; }
+    public List<TimeSlotInfo> AllowedTimeSlots { get; set; } = new();
+    public List<BlockedAppInfo> BlockedApps { get; set; } = new();
+    public int ActionOnTimeLimit { get; set; }
+    public int TimeLimitWarningSeconds { get; set; }
+    public int TimeLimitActionDelaySeconds { get; set; }
+}
+
+/// <summary>
+/// 时间段信息（用于传输）
+/// </summary>
+public class TimeSlotInfo
+{
+    public string StartTime { get; set; } = string.Empty;
+    public string EndTime { get; set; } = string.Empty;
+    public List<int> DaysOfWeek { get; set; } = new() { 0, 1, 2, 3, 4, 5, 6 };
+    public string Description { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// 禁用应用信息（用于传输）
+/// </summary>
+public class BlockedAppInfo
+{
+    public string Name { get; set; } = string.Empty;
+    public string ProcessName { get; set; } = string.Empty;
+    public string? ExecutablePath { get; set; }
+    public bool IsEnabled { get; set; } = true;
+    public bool EnableBlockTimeSlots { get; set; }
+    public int BlockCount { get; set; }
 }
 
 /// <summary>

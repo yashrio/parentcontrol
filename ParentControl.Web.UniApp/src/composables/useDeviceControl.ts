@@ -198,6 +198,7 @@ export function useDeviceControl() {
       timeLimitActionDelaySeconds: appStore.appConfig.timeLimitActionDelaySeconds,
       timeSlotsCount: appStore.appConfig.timeSlotsCount,
       blockedAppsCount: appStore.appConfig.blockedAppsCount,
+      allowedTimeSlots: appStore.appConfig.allowedTimeSlots,
     }
 
     console.log('Sending config:', config)

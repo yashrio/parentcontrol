@@ -84,6 +84,11 @@ export interface ScenarioTemplateInfo {
   enableTimeSlotLimit: boolean
   timeSlotsCount: number
   blockedAppsCount: number
+  allowedTimeSlots: TimeSlot[]
+  blockedApps: Omit<BlockedAppInScenario, 'blockTimeSlots'>[]
+  actionOnTimeLimit: RemoteActionType
+  timeLimitWarningSeconds: number
+  timeLimitActionDelaySeconds: number
 }
 
 // 状态消息
@@ -125,6 +130,7 @@ export interface AppConfig {
   timeLimitActionDelaySeconds: number
   timeSlotsCount: number
   blockedAppsCount: number
+  allowedTimeSlots?: TimeSlot[]
 }
 
 // 应用使用会话
