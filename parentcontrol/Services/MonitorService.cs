@@ -438,6 +438,8 @@ public class MonitorService : IDisposable
     private void OnSessionLock()
     {
         _isSessionLocked = true;
+        // 暂停应用追踪，避免锁屏期间错误累积前台时间
+        _appTrackerService?.Stop();
         // 重置 _lastCheckTime 以避免解锁时计算锁屏期间的时间
         _lastCheckTime = DateTime.Now;
     }
@@ -451,6 +453,8 @@ public class MonitorService : IDisposable
 
         _isSessionLocked = false;
         _lastCheckTime = DateTime.Now;  // 防止解锁后计算锁屏期间的时间
+        // 恢复应用追踪
+        _appTrackerService?.Start();
 
         // 先检查日期变化，重置使用记录
         var currentUsage = _settingsService.Usage;

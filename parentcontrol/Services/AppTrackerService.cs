@@ -47,7 +47,9 @@ namespace parentcontrol.Services
                 "SearchIndexer", "dwm", "fontdrvhost", "WmiPrvSE",
                 "spoolsv", "taskhostw", "sihost", "ctfmon", "RuntimeBroker",
                 "ShellExperienceHost", "SearchUI", "SecurityHealthService",
-                "conhost", "dllhost", "backgroundTaskHost", "StartMenuExperienceHost"
+                "conhost", "dllhost", "backgroundTaskHost", "StartMenuExperienceHost",
+                // 锁屏/登录相关进程
+                "LogonUI", "LockApp", "LockScreen", "AuthHost", "SignIn"
             };
         }
 

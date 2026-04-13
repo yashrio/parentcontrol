@@ -31,7 +31,7 @@ const appUsages = computed(() => {
 })
 
 const sortedAppUsages = computed(() =>
-  [...appUsages.value].sort((a, b) => (b.totalSeconds ?? b.TotalSeconds) - (a.totalSeconds ?? a.TotalSeconds)),
+  [...appUsages.value].sort((a, b) => (b.foregroundSeconds ?? b.ForegroundSeconds ?? 0) - (a.foregroundSeconds ?? a.ForegroundSeconds ?? 0)),
 )
 
 const hasActiveApps = computed(() =>
@@ -239,11 +239,11 @@ onUnmounted(() => {
 
         <!-- Duration and status -->
         <view class="text-right">
-          <text class="block font-semibold text-gray-800">
-            {{ formatDuration(app.totalSeconds ?? app.TotalSeconds) }}
+          <text class="block font-semibold text-indigo-700">
+            {{ formatDuration(app.foregroundSeconds ?? app.ForegroundSeconds ?? 0) }}
           </text>
           <text class="mt-1 block text-xs text-gray-400">
-            前{{ formatDuration(app.foregroundSeconds ?? app.ForegroundSeconds ?? 0) }} 后{{ formatDuration(app.backgroundSeconds ?? app.BackgroundSeconds ?? 0) }}
+            总{{ formatDuration(app.totalSeconds ?? app.TotalSeconds) }} 后{{ formatDuration(app.backgroundSeconds ?? app.BackgroundSeconds ?? 0) }}
           </text>
           <view
             v-if="(app.isActive ?? app.IsActive) && !isHistoryMode" class="
@@ -273,9 +273,6 @@ onUnmounted(() => {
     <view v-if="appUsages.length > 0" class="mt-4 border-t border-gray-100 pt-4">
       <view class="flex justify-between text-xs text-gray-500">
         <text>共 {{ appUsages.length }} 个应用</text>
-        <text>总时长 {{ totalDuration }}</text>
-      </view>
-      <view class="mt-1 flex justify-between text-xs text-gray-400">
         <text>前台 {{ totalForegroundDuration }} / 后台 {{ totalBackgroundDuration }}</text>
       </view>
     </view>
