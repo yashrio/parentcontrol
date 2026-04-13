@@ -19,6 +19,7 @@ namespace parentcontrol.Services
         private DateTime _lastActiveTime;
         private readonly HashSet<string> _systemProcesses;
         private int _saveCounter;
+        private int _bgCheckCounter;
 
         // Win32 API declarations
         [DllImport("user32.dll")]
@@ -53,7 +54,11 @@ namespace parentcontrol.Services
             };
         }
 
-        public void Start() => _trackTimer.Start();
+        public void Start()
+        {
+            _lastActiveTime = DateTime.Now;
+            _trackTimer.Start();
+        }
         public void Stop() => _trackTimer.Stop();
 
         private void OnTrackTick(object? sender, EventArgs e)
@@ -71,7 +76,7 @@ namespace parentcontrol.Services
             }
 
             // Track background time for all running apps (excluding foreground app)
-            TrackBackgroundTime(foregroundAppInfo, now);
+            TrackBackgroundTime(foregroundAppInfo, now, ++_bgCheckCounter % 10 == 0);
 
             // Skip if no foreground app or it's a system process
             if (foregroundAppInfo == null || IsSystemProcess(foregroundAppInfo.ProcessName))
@@ -139,7 +144,7 @@ namespace parentcontrol.Services
             }
         }
 
-        private void TrackBackgroundTime(AppInfo? foregroundApp, DateTime now)
+        private void TrackBackgroundTime(AppInfo? foregroundApp, DateTime now, bool fullCheck)
         {
             var usage = _settingsService.Usage;
             var elapsed = (int)(now - _lastActiveTime).TotalSeconds;
@@ -158,17 +163,23 @@ namespace parentcontrol.Services
                     continue;
                 }
 
-                // Check if this app is still running
-                if (IsProcessRunning(appUsage.ProcessName))
+                // Check if this app is still running (full check every 10 ticks)
+                if (fullCheck)
                 {
-                    // App is running but not in foreground - track background time
-                    appUsage.BackgroundSeconds += elapsed;
-                    appUsage.IsActive = false;
+                    if (IsProcessRunning(appUsage.ProcessName))
+                    {
+                        appUsage.BackgroundSeconds += elapsed;
+                        appUsage.IsActive = false;
+                    }
+                    else
+                    {
+                        appUsage.IsActive = false;
+                    }
                 }
                 else
                 {
-                    // App is not running - ensure it's marked inactive
-                    appUsage.IsActive = false;
+                    // Skip process check, just accumulate background time
+                    appUsage.BackgroundSeconds += elapsed;
                 }
             }
         }
@@ -178,7 +189,9 @@ namespace parentcontrol.Services
             try
             {
                 var processes = Process.GetProcessesByName(processName);
-                return processes.Length > 0;
+                var isRunning = processes.Length > 0;
+                foreach (var p in processes) p.Dispose();
+                return isRunning;
             }
             catch
             {

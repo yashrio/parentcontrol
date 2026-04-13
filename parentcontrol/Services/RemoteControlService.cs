@@ -204,7 +204,7 @@ public class RemoteControlService : IDisposable
             TimeSlotsCount = _settingsService.Settings.AllowedTimeSlots.Count,
             BlockedAppsCount = _settingsService.Settings.BlockedApps.Count(a => a.IsEnabled),
 
-            // 应用使用统计（只上报前10个应用）
+            // 应用使用统计（按前台时长排序，上报前30个应用）
             AppUsages = _settingsService.Usage.AppUsages
                 .Select(a => new AppUsageInfo
                 {
@@ -215,8 +215,9 @@ public class RemoteControlService : IDisposable
                     BackgroundSeconds = a.BackgroundSeconds,
                     IsActive = a.IsActive
                 })
-                .OrderByDescending(a => a.TotalSeconds)
-                .Take(10)
+                .OrderByDescending(a => a.ForegroundSeconds)
+                .ThenByDescending(a => a.TotalSeconds)
+                .Take(30)
                 .ToList(),
 
             // 版本信息
