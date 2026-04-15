@@ -135,4 +135,54 @@ public class AppSettings
     /// 当前激活的场景ID（null表示使用全局默认配置）
     /// </summary>
     public string? ActiveScenarioId { get; set; }
+
+    // 定时关机设置
+    /// <summary>
+    /// 是否启用定时关机
+    /// </summary>
+    public bool EnableScheduledShutdown { get; set; } = false;
+
+    /// <summary>
+    /// 定时关机时间列表
+    /// </summary>
+    public List<ScheduledShutdownTime> ScheduledShutdowns { get; set; } = new();
+}
+
+/// <summary>
+/// 定时关机时间
+/// </summary>
+public class ScheduledShutdownTime
+{
+    /// <summary>
+    /// 关机时间（HH:mm 格式）
+    /// </summary>
+    public string Time { get; set; } = "00:00";
+
+    /// <summary>
+    /// 适用星期（0=Sunday, 6=Saturday），空列表表示每天
+    /// </summary>
+    public List<int> DaysOfWeek { get; set; } = new() { 0, 1, 2, 3, 4, 5, 6 };
+
+    /// <summary>
+    /// 是否启用
+    /// </summary>
+    public bool IsEnabled { get; set; } = true;
+
+    /// <summary>
+    /// 描述
+    /// </summary>
+    public string Description { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 显示文本
+    /// </summary>
+    public override string ToString()
+    {
+        var dayNames = new[] { "日", "一", "二", "三", "四", "五", "六" };
+        var daysText = DaysOfWeek.Count == 7 ? "每天"
+            : DaysOfWeek.Count == 0 ? "无"
+            : string.Join("、", DaysOfWeek.Select(d => $"周{dayNames[d]}"));
+        var desc = string.IsNullOrEmpty(Description) ? "" : $" ({Description})";
+        return $"{Time}  {daysText}{desc}";
+    }
 }

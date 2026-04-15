@@ -71,6 +71,10 @@ export interface DeviceStatus {
   // 场景模板
   scenarioTemplates?: ScenarioTemplateInfo[]
   activeScenarioId?: string
+  // 定时关机
+  enableScheduledShutdown: boolean
+  scheduledShutdownCount: number
+  scheduledShutdowns?: ScheduledShutdownTime[]
 }
 
 // 场景模板信息（简化版，用于设备状态）
@@ -131,6 +135,8 @@ export interface AppConfig {
   timeSlotsCount: number
   blockedAppsCount: number
   allowedTimeSlots?: TimeSlot[]
+  enableScheduledShutdown: boolean
+  scheduledShutdowns?: ScheduledShutdownTime[]
 }
 
 // 应用使用会话
@@ -186,6 +192,14 @@ export interface TimeSlot {
   startTime: string  // HH:mm format
   endTime: string    // HH:mm format
   daysOfWeek: number[]  // 0=Sunday, 1=Monday, etc.
+  description: string
+}
+
+// 定时关机时间
+export interface ScheduledShutdownTime {
+  time: string        // HH:mm
+  daysOfWeek: number[] // 0=Sunday, 6=Saturday
+  isEnabled: boolean
   description: string
 }
 

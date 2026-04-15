@@ -19,6 +19,7 @@ public class SettingsForm : Form
     private TabPage tabGeneral = null!;
     private TabPage tabTimeSlots = null!;
     private TabPage tabBlockedApps = null!;
+    private TabPage tabScheduledShutdown = null!;
     private TabPage tabAbout = null!;
 
     // 通用设置控件
@@ -35,6 +36,14 @@ public class SettingsForm : Form
     private ComboBox cmbActionOnLimit = null!;
     private NumericUpDown numWarningSeconds = null!;
     private NumericUpDown numActionDelaySeconds = null!;
+
+    // 定时关机控件
+    private CheckBox chkEnableScheduledShutdown = null!;
+    private DateTimePicker dtpShutdownTime = null!;
+    private CheckedListBox lstShutdownDays = null!;
+    private ListBox lstScheduledShutdowns = null!;
+    private Button btnAddShutdown = null!;
+    private Button btnRemoveShutdown = null!;
 
     // 时间段控件
     private CheckedListBox lstDays = null!;
@@ -99,11 +108,12 @@ public class SettingsForm : Form
         };
 
         InitializeGeneralTab();
+        InitializeScheduledShutdownTab();
         InitializeTimeSlotsTab();
         InitializeBlockedAppsTab();
         InitializeAboutTab();
 
-        tabControl.TabPages.AddRange(new[] { tabGeneral, tabTimeSlots, tabBlockedApps, tabAbout });
+        tabControl.TabPages.AddRange(new[] { tabGeneral, tabScheduledShutdown, tabTimeSlots, tabBlockedApps, tabAbout });
 
         // 底部按钮
         btnSave = new Button
@@ -363,6 +373,94 @@ public class SettingsForm : Form
             lblPassword, txtNewPassword, lblConfirm, txtConfirmPassword, btnChangePassword,
             lblCurrentStatus, lblStatus, lblRemainingText, lblRemaining,
             btnScenarioTemplates, lblCurrentScenario
+        });
+    }
+
+    private void InitializeScheduledShutdownTab()
+    {
+        tabScheduledShutdown = new TabPage("定时关机");
+
+        chkEnableScheduledShutdown = new CheckBox
+        {
+            Text = "启用定时关机",
+            Location = new Point(20, 15),
+            Size = new Size(220, 20),
+            AutoSize = false
+        };
+
+        var lblShutdownTime = new Label
+        {
+            Text = "关机时间：",
+            Location = new Point(20, 50),
+            Size = new Size(70, 20),
+            AutoSize = false
+        };
+
+        dtpShutdownTime = new DateTimePicker
+        {
+            Location = new Point(90, 48),
+            Size = new Size(80, 25),
+            Format = DateTimePickerFormat.Custom,
+            CustomFormat = "HH:mm",
+            ShowUpDown = true,
+            Value = DateTime.Today
+        };
+
+        var lblShutdownDays = new Label
+        {
+            Text = "适用日期：",
+            Location = new Point(20, 85),
+            Size = new Size(70, 20),
+            AutoSize = false
+        };
+
+        lstShutdownDays = new CheckedListBox
+        {
+            Location = new Point(90, 83),
+            Size = new Size(150, 100),
+            CheckOnClick = true
+        };
+        lstShutdownDays.Items.AddRange(new object[] { "周日", "周一", "周二", "周三", "周四", "周五", "周六" });
+        for (int i = 0; i < lstShutdownDays.Items.Count; i++)
+        {
+            lstShutdownDays.SetItemChecked(i, true);
+        }
+
+        btnAddShutdown = new Button
+        {
+            Text = "添加",
+            Location = new Point(490, 48),
+            Size = new Size(60, 28)
+        };
+
+        var lblShutdownList = new Label
+        {
+            Text = "已配置关机时间：",
+            Location = new Point(20, 200),
+            Size = new Size(120, 20),
+            AutoSize = true
+        };
+
+        lstScheduledShutdowns = new ListBox
+        {
+            Location = new Point(20, 225),
+            Size = new Size(450, 180)
+        };
+
+        btnRemoveShutdown = new Button
+        {
+            Text = "删除选中",
+            Location = new Point(490, 225),
+            Size = new Size(60, 28)
+        };
+
+        tabScheduledShutdown.Controls.AddRange(new Control[]
+        {
+            chkEnableScheduledShutdown,
+            lblShutdownTime, dtpShutdownTime,
+            lblShutdownDays, lstShutdownDays,
+            btnAddShutdown,
+            lblShutdownList, lstScheduledShutdowns, btnRemoveShutdown
         });
     }
 
@@ -737,6 +835,14 @@ public class SettingsForm : Form
         numUpdateInterval.Value = settings.UpdateCheckIntervalMinutes;
         cmbUpdateChannel.SelectedIndex = settings.UpdateChannel == "beta" ? 1 : 0;
 
+        // 加载定时关机
+        chkEnableScheduledShutdown.Checked = settings.EnableScheduledShutdown;
+        lstScheduledShutdowns.Items.Clear();
+        foreach (var item in settings.ScheduledShutdowns)
+        {
+            lstScheduledShutdowns.Items.Add(item);
+        }
+
         // 更新状态
         UpdateStatusDisplay();
         UpdateCurrentScenarioLabel();
@@ -769,6 +875,8 @@ public class SettingsForm : Form
         btnBrowse.Click += BtnBrowse_Click;
         btnChangePassword.Click += BtnChangePassword_Click;
         btnCheckUpdate.Click += BtnCheckUpdate_Click;
+        btnAddShutdown.Click += BtnAddShutdown_Click;
+        btnRemoveShutdown.Click += BtnRemoveShutdown_Click;
 
         // Find the scenario button we just added
         var btnScenarioTemplates = tabGeneral.Controls.OfType<Button>()
@@ -958,6 +1066,58 @@ public class SettingsForm : Form
         }
     }
 
+    private void BtnAddShutdown_Click(object? sender, EventArgs e)
+    {
+        var days = new List<int>();
+        for (int i = 0; i < lstShutdownDays.Items.Count; i++)
+        {
+            if (lstShutdownDays.GetItemChecked(i))
+            {
+                days.Add(i);
+            }
+        }
+
+        if (days.Count == 0)
+        {
+            MessageBox.Show("请选择至少一天", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var time = dtpShutdownTime.Value.ToString("HH:mm");
+        var dayNames = new[] { "周日", "周一", "周二", "周三", "周四", "周五", "周六" };
+        var daysText = days.Count == 7 ? "每天" : string.Join("、", days.Select(d => dayNames[d]));
+
+        var result = MessageBox.Show(
+            $"确定添加定时关机？\n\n关机时间：{time}\n适用日期：{daysText}",
+            "确认添加",
+            MessageBoxButtons.OKCancel,
+            MessageBoxIcon.Question);
+
+        if (result != DialogResult.OK)
+        {
+            return;
+        }
+
+        var item = new ScheduledShutdownTime
+        {
+            Time = time,
+            DaysOfWeek = days,
+            IsEnabled = true
+        };
+
+        _settingsService.Settings.ScheduledShutdowns.Add(item);
+        lstScheduledShutdowns.Items.Add(item);
+    }
+
+    private void BtnRemoveShutdown_Click(object? sender, EventArgs e)
+    {
+        if (lstScheduledShutdowns.SelectedItem is ScheduledShutdownTime item)
+        {
+            _settingsService.Settings.ScheduledShutdowns.Remove(item);
+            lstScheduledShutdowns.Items.Remove(item);
+        }
+    }
+
     private void BtnChangePassword_Click(object? sender, EventArgs e)
     {
         var newPassword = txtNewPassword.Text;
@@ -999,6 +1159,7 @@ public class SettingsForm : Form
             : TimeLimitAction.Shutdown;
         _settingsService.Settings.TimeLimitWarningSeconds = (int)numWarningSeconds.Value;
         _settingsService.Settings.TimeLimitActionDelaySeconds = (int)numActionDelaySeconds.Value;
+        _settingsService.Settings.EnableScheduledShutdown = chkEnableScheduledShutdown.Checked;
         _settingsService.Settings.AutoCheckUpdate = chkAutoCheckUpdate.Checked;
         _settingsService.Settings.UpdateCheckIntervalMinutes = (int)numUpdateInterval.Value;
         _settingsService.Settings.UpdateChannel = cmbUpdateChannel.SelectedIndex == 1 ? "beta" : "stable";

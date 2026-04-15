@@ -257,7 +257,18 @@ public class RemoteControlService : IDisposable
                     TimeLimitWarningSeconds = s.TimeLimitWarningSeconds,
                     TimeLimitActionDelaySeconds = s.TimeLimitActionDelaySeconds
                 })
-                .ToList()
+                .ToList(),
+
+            // 定时关机信息
+            EnableScheduledShutdown = _settingsService.Settings.EnableScheduledShutdown,
+            ScheduledShutdownCount = _settingsService.Settings.ScheduledShutdowns.Count,
+            ScheduledShutdowns = _settingsService.Settings.ScheduledShutdowns.Select(s => new ScheduledShutdownInfo
+            {
+                Time = s.Time,
+                DaysOfWeek = s.DaysOfWeek,
+                IsEnabled = s.IsEnabled,
+                Description = s.Description
+            }).ToList()
         };
 
         return status;
@@ -431,6 +442,7 @@ public class RemoteControlService : IDisposable
                 _settingsService.Settings.TimeLimitWarningSeconds = newSettings.TimeLimitWarningSeconds;
                 _settingsService.Settings.TimeLimitActionDelaySeconds = newSettings.TimeLimitActionDelaySeconds;
                 _settingsService.Settings.MonitorIntervalSeconds = newSettings.MonitorIntervalSeconds;
+                _settingsService.Settings.EnableScheduledShutdown = newSettings.EnableScheduledShutdown;
 
                 _logger.LogInformation($"Settings updated in memory: MonitorIntervalSeconds={_settingsService.Settings.MonitorIntervalSeconds}");
 
@@ -451,6 +463,16 @@ public class RemoteControlService : IDisposable
                     foreach (var app in newSettings.BlockedApps)
                     {
                         _settingsService.Settings.BlockedApps.Add(app);
+                    }
+                }
+
+                // 更新定时关机列表（如果提供）
+                if (newSettings.ScheduledShutdowns != null && newSettings.ScheduledShutdowns.Count >= 0)
+                {
+                    _settingsService.Settings.ScheduledShutdowns.Clear();
+                    foreach (var item in newSettings.ScheduledShutdowns)
+                    {
+                        _settingsService.Settings.ScheduledShutdowns.Add(item);
                     }
                 }
 

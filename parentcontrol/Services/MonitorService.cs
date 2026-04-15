@@ -20,6 +20,7 @@ public class MonitorService : IDisposable
     private bool _timeSlotWarningShown;  // 时间段警告是否已显示
     private bool _isActionExecuted;
     private DateTime _lastCheckTime;
+    private HashSet<string> _executedScheduledShutdowns = new();  // 今天已执行的定时关机（格式：HH:mm）
     /// <summary>
     /// 当超时时触发
     /// </summary>
@@ -116,6 +117,7 @@ public class MonitorService : IDisposable
             _warningShown = false;
             _timeSlotWarningShown = false;
             _isActionExecuted = false;
+            _executedScheduledShutdowns.Clear();
         }
 
         // 启动时检查是否已经超时
@@ -185,6 +187,7 @@ public class MonitorService : IDisposable
             _warningShown = false;
             _timeSlotWarningShown = false;
             _isActionExecuted = false;
+            _executedScheduledShutdowns.Clear();
         }
 
         // 检查是否超时
@@ -239,6 +242,7 @@ public class MonitorService : IDisposable
         _timeSlotWarningShown = false;
         _isActionExecuted = false;
         _lastCheckTime = DateTime.Now;
+        _executedScheduledShutdowns.Clear();
     }
 
     private void OnMonitorTick(object? sender, EventArgs e)
@@ -277,6 +281,7 @@ public class MonitorService : IDisposable
             _warningShown = false;
             _timeSlotWarningShown = false;
             _isActionExecuted = false;
+            _executedScheduledShutdowns.Clear();
         }
 
         // 更新使用时长
@@ -348,6 +353,68 @@ public class MonitorService : IDisposable
         if (settings.EnableAppBlocking)
         {
             CheckBlockedApps(settings);
+        }
+
+        // 检查定时关机
+        if (settings.EnableScheduledShutdown)
+        {
+            CheckScheduledShutdown(settings);
+        }
+    }
+
+    /// <summary>
+    /// 检查是否到达定时关机时间
+    /// </summary>
+    private void CheckScheduledShutdown(AppSettings settings)
+    {
+        if (!settings.EnableScheduledShutdown || settings.ScheduledShutdowns.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.Now;
+        var currentTime = now.ToString("HH:mm");
+        var currentDayOfWeek = (int)now.DayOfWeek;
+
+        foreach (var schedule in settings.ScheduledShutdowns)
+        {
+            if (!schedule.IsEnabled)
+            {
+                continue;
+            }
+
+            // 检查是否匹配当前时间
+            if (schedule.Time != currentTime)
+            {
+                continue;
+            }
+
+            // 检查是否匹配当前星期
+            if (schedule.DaysOfWeek.Count > 0 && !schedule.DaysOfWeek.Contains(currentDayOfWeek))
+            {
+                continue;
+            }
+
+            // 检查今天是否已执行过此时间点的关机
+            if (_executedScheduledShutdowns.Contains(schedule.Time))
+            {
+                continue;
+            }
+
+            // 标记为已执行并执行关机
+            _executedScheduledShutdowns.Add(schedule.Time);
+            System.Diagnostics.Debug.WriteLine($"[Monitor] 定时关机触发: {schedule.Time}");
+
+            try
+            {
+                SystemActionService.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"定时关机执行失败: {ex.Message}");
+            }
+
+            return;
         }
     }
 
@@ -465,6 +532,7 @@ public class MonitorService : IDisposable
             _warningShown = false;
             _timeSlotWarningShown = false;
             _isActionExecuted = false;
+            _executedScheduledShutdowns.Clear();
         }
 
         // 如果已经执行过超时动作且仍然超时，重新触发锁屏

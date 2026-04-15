@@ -134,6 +134,11 @@ public class DeviceStatus
     // 场景模板信息
     public List<ScenarioTemplateInfo>? ScenarioTemplates { get; set; }
     public string? ActiveScenarioId { get; set; }
+
+    // 定时关机信息
+    public bool EnableScheduledShutdown { get; set; }
+    public int ScheduledShutdownCount { get; set; }
+    public List<ScheduledShutdownInfo>? ScheduledShutdowns { get; set; }
 }
 
 /// <summary>
@@ -179,6 +184,17 @@ public class BlockedAppInfo
     public bool IsEnabled { get; set; } = true;
     public bool EnableBlockTimeSlots { get; set; }
     public int BlockCount { get; set; }
+}
+
+/// <summary>
+/// 定时关机信息（用于传输）
+/// </summary>
+public class ScheduledShutdownInfo
+{
+    public string Time { get; set; } = string.Empty;
+    public List<int> DaysOfWeek { get; set; } = new();
+    public bool IsEnabled { get; set; } = true;
+    public string Description { get; set; } = string.Empty;
 }
 
 /// <summary>

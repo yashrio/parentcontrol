@@ -199,6 +199,8 @@ export function useDeviceControl() {
       timeSlotsCount: appStore.appConfig.timeSlotsCount,
       blockedAppsCount: appStore.appConfig.blockedAppsCount,
       allowedTimeSlots: appStore.appConfig.allowedTimeSlots,
+      enableScheduledShutdown: appStore.appConfig.enableScheduledShutdown,
+      scheduledShutdowns: appStore.appConfig.scheduledShutdowns,
     }
 
     console.log('Sending config:', config)

@@ -1,4 +1,4 @@
-import type { AppConfig, DeviceStatus } from '@/types'
+import type { AppConfig, DeviceStatus, ScheduledShutdownTime } from '@/types'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { webSocketService } from '@/services/websocket'
@@ -28,6 +28,8 @@ export const useAppStore = defineStore('app', () => {
     timeSlotsCount: 0,
     blockedAppsCount: 0,
     allowedTimeSlots: [],
+    enableScheduledShutdown: false,
+    scheduledShutdowns: [],
   })
 
   // 加载保存的配置
@@ -73,6 +75,8 @@ export const useAppStore = defineStore('app', () => {
         timeLimitActionDelaySeconds: status.timeLimitActionDelaySeconds,
         timeSlotsCount: status.timeSlotsCount,
         blockedAppsCount: status.blockedAppsCount,
+        enableScheduledShutdown: status.enableScheduledShutdown,
+        scheduledShutdowns: status.scheduledShutdowns || [],
       }
       saveConfig()
     }
@@ -172,6 +176,8 @@ export const useAppStore = defineStore('app', () => {
         timeLimitActionDelaySeconds: selectedDevice.timeLimitActionDelaySeconds,
         timeSlotsCount: selectedDevice.timeSlotsCount,
         blockedAppsCount: selectedDevice.blockedAppsCount,
+        enableScheduledShutdown: selectedDevice.enableScheduledShutdown,
+        scheduledShutdowns: selectedDevice.scheduledShutdowns || [],
       }
       saveConfig()
       console.log('Config form updated with device settings')

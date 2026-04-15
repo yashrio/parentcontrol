@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useDeviceControl } from '@/composables/useDeviceControl'
 import { useAppStore } from '@/stores/app'
-import type { TimeSlot } from '@/types'
+import type { TimeSlot, ScheduledShutdownTime } from '@/types'
 import UniPopup from '@dcloudio/uni-ui/lib/uni-popup/uni-popup.vue'
 import UniPopupDialog from '@dcloudio/uni-ui/lib/uni-popup-dialog/uni-popup-dialog.vue'
 
@@ -18,6 +18,8 @@ const editForm = ref({
   monitorIntervalSeconds: 5,
   actionOnTimeLimit: 0,
   timeLimitActionDelaySeconds: 60,
+  enableScheduledShutdown: false,
+  scheduledShutdowns: [] as ScheduledShutdownTime[],
 })
 
 // 进入编辑模式
@@ -31,6 +33,8 @@ function enterEditMode() {
     monitorIntervalSeconds: appStore.appConfig.monitorIntervalSeconds,
     actionOnTimeLimit: appStore.appConfig.actionOnTimeLimit,
     timeLimitActionDelaySeconds: appStore.appConfig.timeLimitActionDelaySeconds,
+    enableScheduledShutdown: appStore.appConfig.enableScheduledShutdown,
+    scheduledShutdowns: JSON.parse(JSON.stringify(appStore.appConfig.scheduledShutdowns || [])),
   }
   // 设置编辑状态，阻止实时刷新覆盖
   appStore.isConfigEditing = true
@@ -52,6 +56,8 @@ function handleSave() {
     monitorIntervalSeconds: editForm.value.monitorIntervalSeconds,
     actionOnTimeLimit: editForm.value.actionOnTimeLimit,
     timeLimitActionDelaySeconds: editForm.value.timeLimitActionDelaySeconds,
+    enableScheduledShutdown: editForm.value.enableScheduledShutdown,
+    scheduledShutdowns: editForm.value.scheduledShutdowns,
   })
   // 保存到服务器
   saveConfig()
@@ -216,6 +222,93 @@ const actionText = computed(() => {
   const action = appStore.isConfigEditing ? editForm.value.actionOnTimeLimit : appStore.appConfig.actionOnTimeLimit
   return action === 0 ? '锁定屏幕' : '关闭电脑'
 })
+
+// ============ 定时关机管理 ============
+const editingShutdown = ref<Partial<ScheduledShutdownTime>>({
+  time: '00:00',
+  daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+  isEnabled: true,
+  description: '',
+})
+const editingShutdownIndex = ref(-1)
+const shutdownPopupRef = ref<InstanceType<typeof UniPopup>>()
+
+const openAddShutdown = () => {
+  editingShutdown.value = {
+    time: '00:00',
+    daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+    isEnabled: true,
+    description: '',
+  }
+  editingShutdownIndex.value = -1
+  shutdownPopupRef.value?.open()
+}
+
+const openEditShutdown = (index: number) => {
+  const item = editForm.value.scheduledShutdowns[index]
+  if (item) {
+    editingShutdown.value = JSON.parse(JSON.stringify(item))
+    editingShutdownIndex.value = index
+    shutdownPopupRef.value?.open()
+  }
+}
+
+const deleteShutdown = (index: number) => {
+  uni.showModal({
+    title: '确认删除',
+    content: '删除该定时关机？',
+    success: (res) => {
+      if (res.confirm) {
+        editForm.value.scheduledShutdowns.splice(index, 1)
+      }
+    },
+  })
+}
+
+const saveShutdown = () => {
+  const item = editingShutdown.value as ScheduledShutdownTime
+  if (!item.time) {
+    uni.showToast({ title: '请选择关机时间', icon: 'none' })
+    return
+  }
+  if (!item.daysOfWeek || item.daysOfWeek.length === 0) {
+    uni.showToast({ title: '请至少选择一天', icon: 'none' })
+    return
+  }
+
+  if (editingShutdownIndex.value >= 0) {
+    editForm.value.scheduledShutdowns[editingShutdownIndex.value] = item
+  }
+  else {
+    editForm.value.scheduledShutdowns.push(item)
+  }
+  shutdownPopupRef.value?.close()
+}
+
+const toggleShutdownDayOfWeek = (day: number) => {
+  const days = editingShutdown.value.daysOfWeek || []
+  const index = days.indexOf(day)
+  if (index >= 0) {
+    days.splice(index, 1)
+  }
+  else {
+    days.push(day)
+    days.sort()
+  }
+}
+
+const formatShutdownDays = (days: number[]) => {
+  if (!days || days.length === 7) return '每天'
+  if (days.length === 0) return '无'
+  return days.map(d => weekDays[d]).join('、')
+}
+
+const handleShutdownTimeChange = (e: any) => editingShutdown.value.time = e.detail.value
+const handleShutdownDescriptionChange = (e: any) => editingShutdown.value.description = e.detail.value
+
+function handleEnableScheduledShutdownChange(e: any) {
+  editForm.value.enableScheduledShutdown = e.detail.value
+}
 </script>
 
 <template>
@@ -387,6 +480,55 @@ const actionText = computed(() => {
         </view>
       </view>
 
+      <!-- 定时关机 -->
+      <view class="flex items-center justify-between py-2">
+        <text class="text-sm font-medium text-gray-700">定时关机</text>
+        <text v-if="!appStore.isConfigEditing" class="text-gray-800">
+          {{ appStore.appConfig.enableScheduledShutdown ? '已启用' : '未启用' }}
+        </text>
+        <switch
+          v-else
+          :checked="editForm.enableScheduledShutdown"
+          color="#667eea"
+          @change="handleEnableScheduledShutdownChange"
+        />
+      </view>
+
+      <!-- 定时关机列表 -->
+      <view v-if="appStore.isConfigEditing ? editForm.enableScheduledShutdown : appStore.appConfig.enableScheduledShutdown" class="flex flex-col gap-2">
+        <view class="flex items-center justify-between">
+          <text class="text-sm font-medium text-gray-700">关机时间</text>
+          <button
+            v-if="appStore.isConfigEditing"
+            class="rounded-lg bg-red-500 px-3 py-1.5 text-xs font-medium text-white"
+            @tap="openAddShutdown"
+          >
+            + 添加时间
+          </button>
+        </view>
+
+        <view v-if="(appStore.isConfigEditing ? editForm.scheduledShutdowns : appStore.appConfig.scheduledShutdowns || []).length === 0" class="py-3 text-center text-sm text-gray-400">
+          <text>暂无定时关机</text>
+        </view>
+        <view v-else class="space-y-2">
+          <view
+            v-for="(item, index) in (appStore.isConfigEditing ? editForm.scheduledShutdowns : appStore.appConfig.scheduledShutdowns || [])"
+            :key="index"
+            class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"
+          >
+            <view class="flex-1">
+              <text class="text-sm font-semibold text-gray-800">{{ item.time }}</text>
+              <text class="ml-2 text-xs text-gray-500">{{ formatShutdownDays(item.daysOfWeek) }}</text>
+              <text v-if="item.description" class="ml-2 text-xs text-gray-400">{{ item.description }}</text>
+            </view>
+            <view v-if="appStore.isConfigEditing" class="flex gap-2">
+              <button class="text-xs text-orange-500" @tap="openEditShutdown(index)">编辑</button>
+              <button class="text-xs text-red-500" @tap="deleteShutdown(index)">删除</button>
+            </view>
+          </view>
+        </view>
+      </view>
+
       <!-- 保存按钮（仅编辑模式显示） -->
       <button
         v-if="appStore.isConfigEditing"
@@ -449,6 +591,52 @@ const actionText = computed(() => {
               class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
               placeholder="可选"
               @input="handleSlotDescriptionChange"
+            >
+          </view>
+        </view>
+      </UniPopupDialog>
+    </UniPopup>
+
+    <!-- 定时关机编辑弹窗 -->
+    <UniPopup ref="shutdownPopupRef" type="dialog">
+      <UniPopupDialog
+        :title="editingShutdownIndex >= 0 ? '编辑定时关机' : '添加定时关机'"
+        type="info"
+        :before-close="true"
+        @confirm="saveShutdown"
+        @close="shutdownPopupRef?.close()"
+      >
+        <view class="space-y-5 px-1 py-2">
+          <view class="flex items-center justify-between">
+            <text class="text-sm font-medium text-gray-700">关机时间</text>
+            <picker mode="time" :value="editingShutdown.time" @change="handleShutdownTimeChange">
+              <view class="min-w-[100px] rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm text-gray-800">
+                {{ editingShutdown.time }}
+              </view>
+            </picker>
+          </view>
+          <view>
+            <text class="mb-3 block text-sm font-medium text-gray-700">适用日期</text>
+            <view class="flex justify-center gap-2">
+              <view
+                v-for="(day, index) in weekDays"
+                :key="index"
+                class="flex h-8 w-8 items-center justify-center rounded-full text-xs"
+                :class="editingShutdown.daysOfWeek?.includes(index) ? 'bg-red-500 text-white' : 'bg-gray-200 text-gray-600'"
+                @tap="toggleShutdownDayOfWeek(index)"
+              >
+                {{ day }}
+              </view>
+            </view>
+          </view>
+          <view>
+            <text class="mb-2 block text-sm font-medium text-gray-700">描述</text>
+            <input
+              type="text"
+              :value="editingShutdown.description"
+              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
+              placeholder="可选"
+              @input="handleShutdownDescriptionChange"
             >
           </view>
         </view>
