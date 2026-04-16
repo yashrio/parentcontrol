@@ -266,6 +266,12 @@ public class MonitorService : IDisposable
         var elapsed = (int)(now - _lastCheckTime).TotalSeconds;
         _lastCheckTime = now;
 
+        // 定时关机检查（不受锁屏状态影响）
+        if (settings.EnableScheduledShutdown)
+        {
+            CheckScheduledShutdown(settings);
+        }
+
         // 如果处于锁屏状态，不积累时长
         if (_isLocked || _isSessionLocked)
         {
@@ -353,12 +359,6 @@ public class MonitorService : IDisposable
         if (settings.EnableAppBlocking)
         {
             CheckBlockedApps(settings);
-        }
-
-        // 检查定时关机
-        if (settings.EnableScheduledShutdown)
-        {
-            CheckScheduledShutdown(settings);
         }
     }
 
