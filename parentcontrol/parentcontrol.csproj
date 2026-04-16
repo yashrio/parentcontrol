@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     
     <!-- 版本号 -->
-    <Version>1.0.17</Version>
+    <Version>1.0.18</Version>
 
     <!-- 单文件发布配置 -->
     <PublishSingleFile>true</PublishSingleFile>
