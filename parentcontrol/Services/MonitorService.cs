@@ -535,12 +535,12 @@ public class MonitorService : IDisposable
             _executedScheduledShutdowns.Clear();
         }
 
-        // 如果已经执行过超时动作且仍然超时，重新触发锁屏
+        // 如果已经执行过超时动作且仍然锁定，重新评估状态
         if (_isActionExecuted && _isLocked)
         {
             if (_settingsService.IsOverTimeLimit())
             {
-                // 重新触发超时锁屏
+                // 仍然超时，重新触发锁屏
                 TimeLimitReached?.Invoke(this, new TimeLimitEventArgs
                 {
                     UsedMinutes = _settingsService.Usage.TotalSeconds / 60,
@@ -549,14 +549,18 @@ public class MonitorService : IDisposable
             }
             else if (!_settingsService.IsWithinAllowedTime())
             {
-                // 重新触发时间段限制锁屏
+                // 仍然在允许时间段外，重新触发锁屏
                 OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
                 {
                     Action = _settingsService.Settings.ActionOnTimeLimit
                 });
-                // 不再超时，清除锁定状态
+            }
+            else
+            {
+                // 已在允许时间段内且未超时，解除锁定状态
                 _isLocked = false;
                 _isActionExecuted = false;
+                LockReleased?.Invoke(this, EventArgs.Empty);
             }
         }
         else

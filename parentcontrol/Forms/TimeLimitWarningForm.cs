@@ -4,13 +4,16 @@ namespace parentcontrol.Forms;
 
 /// <summary>
 /// 超时提醒窗体 - 显示在右下角
+/// 使用 Show() 非阻塞方式显示，确保不影响其他计时器
 /// </summary>
 public class TimeLimitWarningForm : Form
 {
+    private static TimeLimitWarningForm? _currentInstance;
+
     private readonly TimeLimitAction _action;
     private readonly int _remainingSeconds;
     private int _countdown;
-    
+
     private Label lblMessage = null!;
     private Label lblCountdown = null!;
     private System.Windows.Forms.Timer countdownTimer = null!;
@@ -144,11 +147,28 @@ public class TimeLimitWarningForm : Form
     }
 
     /// <summary>
-    /// 显示警告并等待倒计时
+    /// 显示警告（非阻塞），倒计时结束后自动关闭
     /// </summary>
     public static void ShowWarning(TimeLimitAction action, int remainingSeconds)
     {
-        using var form = new TimeLimitWarningForm(action, remainingSeconds);
-        form.ShowDialog();
+        // 防止重复创建警告窗体
+        if (_currentInstance != null && !_currentInstance.IsDisposed)
+        {
+            return;
+        }
+
+        var form = new TimeLimitWarningForm(action, remainingSeconds);
+        _currentInstance = form;
+
+        form.FormClosed += (s, e) =>
+        {
+            if (ReferenceEquals(_currentInstance, form))
+            {
+                _currentInstance = null;
+            }
+            form.Dispose();
+        };
+
+        form.Show();
     }
 }

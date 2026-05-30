@@ -4,9 +4,12 @@ namespace parentcontrol.Forms;
 
 /// <summary>
 /// 超时执行窗体 - 显示60秒倒计时后自动执行动作
+/// 使用 Show() 非阻塞方式显示，确保倒计时不受其他弹窗影响
 /// </summary>
 public class TimeLimitActionForm : Form
 {
+    private static TimeLimitActionForm? _currentInstance;
+
     private readonly TimeLimitAction _action;
     private readonly Action _onExecute;
     private readonly Func<string, bool> _verifyPassword;
@@ -14,6 +17,7 @@ public class TimeLimitActionForm : Form
     private int _countdown;
     private bool _isCancelled;
     private bool _hasExecuted;
+    private Form? _activePasswordDialog;
 
     private Label lblMessage = null!;
     private Label lblCountdown = null!;
@@ -118,22 +122,43 @@ public class TimeLimitActionForm : Form
 
     private void BtnCancel_Click(object? sender, EventArgs e)
     {
+        if (_hasExecuted || _isCancelled)
+        {
+            return;
+        }
+
         // 临时禁用置顶，允许密码弹窗聚焦
         var wasTopMost = TopMost;
         TopMost = false;
-        
+
         try
         {
-            if (PasswordDialog.ShowAndVerify(this, _verifyPassword, "输入密码以取消执行"))
+            var dialog = new PasswordDialog(_verifyPassword, "输入密码以取消执行");
+            _activePasswordDialog = dialog;
+
+            try
             {
-                _isCancelled = true;
-                DialogResult = DialogResult.Cancel;
-                Close();
+                if (dialog.ShowDialog(this) == DialogResult.OK && dialog.IsAuthenticated)
+                {
+                    // 倒计时可能在输入密码期间到期
+                    if (_hasExecuted || IsDisposed)
+                    {
+                        return;
+                    }
+
+                    _isCancelled = true;
+                    DialogResult = DialogResult.Cancel;
+                    Close();
+                }
+            }
+            finally
+            {
+                _activePasswordDialog = null;
+                dialog.Dispose();
             }
         }
         finally
         {
-            // 恢复置顶状态
             if (!IsDisposed)
             {
                 TopMost = wasTopMost;
@@ -198,22 +223,41 @@ public class TimeLimitActionForm : Form
         if (_countdown <= 0)
         {
             countdownTimer.Stop();
-            
+
             // 更新 UI 显示最后的状态
             lblCountdown.Text = "正在执行...";
             progressBar.Value = 0;
             btnCancel.Enabled = false;
-            
-            // 立即执行动作
+
             _hasExecuted = true;
-            
+
+            // 如果密码对话框正在显示，先强制关闭它
+            if (_activePasswordDialog != null && !_activePasswordDialog.IsDisposed)
+            {
+                try
+                {
+                    _activePasswordDialog.Close();
+                }
+                catch { }
+            }
+
             // 临时禁用置顶，确保窗体能正常关闭
             TopMost = false;
-            
+
             // 强制处理所有挂起的 UI 消息
             Application.DoEvents();
-            
-            // 关闭窗体（Dispose 中会执行动作）
+
+            // 直接执行动作（不依赖 Dispose）
+            try
+            {
+                _onExecute?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"执行动作失败: {ex.Message}");
+            }
+
+            // 关闭窗体
             Close();
             return;
         }
@@ -259,24 +303,11 @@ public class TimeLimitActionForm : Form
         {
             StopTaskManagerBlocker();
             countdownTimer?.Dispose();
-
-            // 窗体关闭后执行动作
-            if (_hasExecuted && !_isCancelled)
-            {
-                try
-                {
-                    _onExecute?.Invoke();
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"执行动作失败: {ex.Message}");
-                }
-            }
         }
         base.Dispose(disposing);
     }
     /// <summary>
-    /// 显示倒计时窗体并等待执行
+    /// 显示倒计时窗体（非阻塞），倒计时结束后自动执行动作
     /// </summary>
     public static void ShowAndExecute(TimeLimitAction action, Action onExecute, Func<string, bool> verifyPassword, int countdownSeconds)
     {
@@ -287,7 +318,24 @@ public class TimeLimitActionForm : Form
             return;
         }
 
-        using var form = new TimeLimitActionForm(action, onExecute, verifyPassword, countdownSeconds);
-        form.ShowDialog();
+        // 防止重复创建倒计时窗体
+        if (_currentInstance != null && !_currentInstance.IsDisposed)
+        {
+            return;
+        }
+
+        var form = new TimeLimitActionForm(action, onExecute, verifyPassword, countdownSeconds);
+        _currentInstance = form;
+
+        form.FormClosed += (s, e) =>
+        {
+            if (ReferenceEquals(_currentInstance, form))
+            {
+                _currentInstance = null;
+            }
+            form.Dispose();
+        };
+
+        form.Show();
     }
 }
