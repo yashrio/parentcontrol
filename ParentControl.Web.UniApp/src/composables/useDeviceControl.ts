@@ -3,6 +3,13 @@ import { computed } from 'vue'
 import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
 import { useWebSocket } from '@/services/websocket'
 import { useAppStore } from '@/stores/app'
+import { RemoteActionType } from '@/types'
+import {
+  clampNumber,
+  normalizeProcessName,
+  normalizeUpdateChannel,
+  SETTINGS_LIMITS,
+} from '@/utils/settingsLimits'
 
 export function useDeviceControl() {
   const appStore = useAppStore()
@@ -186,21 +193,76 @@ export function useDeviceControl() {
       return false
     }
 
+    const normalizedBlockedApps = (appStore.appConfig.blockedApps || []).map((app) => {
+      const processName = normalizeProcessName(app.processName)
+      return {
+        ...app,
+        name: app.name?.trim() || processName,
+        processName,
+        executablePath: app.executablePath?.trim() || undefined,
+      }
+    })
+
+    const normalizedAllowedTimeSlots = appStore.appConfig.allowedTimeSlots || []
+    const normalizedScheduledShutdowns = appStore.appConfig.scheduledShutdowns || []
+
     const config: AppConfig = {
       deviceId: targetDeviceId,
-      maxDailyMinutes: appStore.appConfig.maxDailyMinutes,
+      maxDailyMinutes: clampNumber(
+        appStore.appConfig.maxDailyMinutes,
+        SETTINGS_LIMITS.maxDailyMinutes.min,
+        SETTINGS_LIMITS.maxDailyMinutes.max,
+        SETTINGS_LIMITS.maxDailyMinutes.default,
+      ),
       enableDailyLimit: appStore.appConfig.enableDailyLimit,
       enableTimeSlotLimit: appStore.appConfig.enableTimeSlotLimit,
       enableAppBlocking: appStore.appConfig.enableAppBlocking,
-      monitorIntervalSeconds: appStore.appConfig.monitorIntervalSeconds,
-      actionOnTimeLimit: appStore.appConfig.actionOnTimeLimit,
-      timeLimitWarningSeconds: appStore.appConfig.timeLimitWarningSeconds,
-      timeLimitActionDelaySeconds: appStore.appConfig.timeLimitActionDelaySeconds,
-      timeSlotsCount: appStore.appConfig.timeSlotsCount,
-      blockedAppsCount: appStore.appConfig.blockedAppsCount,
-      allowedTimeSlots: appStore.appConfig.allowedTimeSlots,
+      monitorIntervalSeconds: clampNumber(
+        appStore.appConfig.monitorIntervalSeconds,
+        SETTINGS_LIMITS.monitorIntervalSeconds.min,
+        SETTINGS_LIMITS.monitorIntervalSeconds.max,
+        SETTINGS_LIMITS.monitorIntervalSeconds.default,
+      ),
+      actionOnTimeLimit: appStore.appConfig.actionOnTimeLimit === 1 ? RemoteActionType.Shutdown : RemoteActionType.LockScreen,
+      timeLimitWarningSeconds: clampNumber(
+        appStore.appConfig.timeLimitWarningSeconds,
+        SETTINGS_LIMITS.timeLimitWarningSeconds.min,
+        SETTINGS_LIMITS.timeLimitWarningSeconds.max,
+        SETTINGS_LIMITS.timeLimitWarningSeconds.default,
+      ),
+      timeLimitActionDelaySeconds: clampNumber(
+        appStore.appConfig.timeLimitActionDelaySeconds,
+        SETTINGS_LIMITS.timeLimitActionDelaySeconds.min,
+        SETTINGS_LIMITS.timeLimitActionDelaySeconds.max,
+        SETTINGS_LIMITS.timeLimitActionDelaySeconds.default,
+      ),
+      idleTimeoutSeconds: clampNumber(
+        appStore.appConfig.idleTimeoutSeconds,
+        SETTINGS_LIMITS.idleTimeoutSeconds.min,
+        SETTINGS_LIMITS.idleTimeoutSeconds.max,
+        SETTINGS_LIMITS.idleTimeoutSeconds.default,
+      ),
+      timeSlotsCount: normalizedAllowedTimeSlots.length,
+      blockedAppsCount: normalizedBlockedApps.length,
+      allowedTimeSlots: normalizedAllowedTimeSlots,
+      blockedApps: normalizedBlockedApps,
       enableScheduledShutdown: appStore.appConfig.enableScheduledShutdown,
-      scheduledShutdowns: appStore.appConfig.scheduledShutdowns,
+      scheduledShutdowns: normalizedScheduledShutdowns,
+      scheduledShutdownCount: normalizedScheduledShutdowns.length,
+      scheduledShutdownGraceSeconds: clampNumber(
+        appStore.appConfig.scheduledShutdownGraceSeconds,
+        SETTINGS_LIMITS.scheduledShutdownGraceSeconds.min,
+        SETTINGS_LIMITS.scheduledShutdownGraceSeconds.max,
+        SETTINGS_LIMITS.scheduledShutdownGraceSeconds.default,
+      ),
+      autoCheckUpdate: appStore.appConfig.autoCheckUpdate ?? true,
+      updateCheckIntervalMinutes: clampNumber(
+        appStore.appConfig.updateCheckIntervalMinutes,
+        SETTINGS_LIMITS.updateCheckIntervalMinutes.min,
+        SETTINGS_LIMITS.updateCheckIntervalMinutes.max,
+        SETTINGS_LIMITS.updateCheckIntervalMinutes.default,
+      ),
+      updateChannel: normalizeUpdateChannel(appStore.appConfig.updateChannel),
     }
 
     console.log('Sending config:', config)
@@ -208,9 +270,85 @@ export function useDeviceControl() {
     console.log('sendConfig result:', result)
 
     uni.showToast({
-      title: '正在保存配置...',
-      icon: 'loading',
+      title: result ? '配置已发送，正在同步...' : '发送失败',
+      icon: result ? 'success' : 'none',
     })
+    return result
+  }
+
+  // 远程解除锁定 / 重新启用限制检测
+  const resetLockState = () => {
+    const targetDeviceId = appStore.selectedDeviceId
+    if (!ws.isConnected.value) {
+      uni.showToast({ title: '未连接到服务器', icon: 'none' })
+      return false
+    }
+    if (!targetDeviceId) {
+      uni.showToast({ title: '未选择设备', icon: 'none' })
+      return false
+    }
+
+    uni.showModal({
+      title: '解除锁定',
+      content: '确定要解除当前锁定状态并重新启用限制检测吗？',
+      success: (res) => {
+        if (res.confirm) {
+          const sent = ws.sendCommand(targetDeviceId, RemoteActionType.UpdateConfig, {
+            type: 'resetLockState',
+          })
+          uni.showToast({
+            title: sent ? '已发送解除锁定指令' : '发送失败',
+            icon: sent ? 'success' : 'none',
+          })
+        }
+      },
+    })
+  }
+
+  // 远程触发检查更新
+  const checkUpdate = () => {
+    const targetDeviceId = appStore.selectedDeviceId
+    if (!ws.isConnected.value) {
+      uni.showToast({ title: '未连接到服务器', icon: 'none' })
+      return false
+    }
+    if (!targetDeviceId) {
+      uni.showToast({ title: '未选择设备', icon: 'none' })
+      return false
+    }
+
+    const sent = ws.sendCommand(targetDeviceId, RemoteActionType.UpdateConfig, {
+      type: 'checkUpdate',
+    })
+    uni.showToast({
+      title: sent ? '已触发客户端检查更新' : '发送失败',
+      icon: sent ? 'success' : 'none',
+    })
+    return sent
+  }
+
+  // 远程修改客户端管理员密码（需校验当前密码）
+  const changePassword = (currentPassword: string, newPassword: string) => {
+    const targetDeviceId = appStore.selectedDeviceId
+    if (!ws.isConnected.value) {
+      uni.showToast({ title: '未连接到服务器', icon: 'none' })
+      return false
+    }
+    if (!targetDeviceId) {
+      uni.showToast({ title: '未选择设备', icon: 'none' })
+      return false
+    }
+
+    const sent = ws.sendCommand(targetDeviceId, RemoteActionType.UpdateConfig, {
+      type: 'changePassword',
+      currentPassword,
+      newPassword,
+    })
+    uni.showToast({
+      title: sent ? '修改密码指令已发送' : '发送失败',
+      icon: sent ? 'success' : 'none',
+    })
+    return sent
   }
 
   return {
@@ -220,6 +358,9 @@ export function useDeviceControl() {
     refreshStatus,
     lockScreen,
     shutdown,
+    resetLockState,
+    checkUpdate,
+    changePassword,
     saveConfig,
   }
 }

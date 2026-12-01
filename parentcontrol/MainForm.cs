@@ -49,6 +49,7 @@ public class MainForm : Form
         _monitorService.TimeLimitWarning += OnTimeLimitWarning;
         _monitorService.TimeSlotWarning += OnTimeSlotWarning;
         _monitorService.LockReleased += OnLockReleased;
+        _monitorService.ScheduledShutdownDue += OnScheduledShutdownDue;
         _settingsService.ScenarioActivated += OnScenarioActivated;
 
         // 启动监控
@@ -90,6 +91,13 @@ public class MainForm : Form
         var remainingItem = new ToolStripMenuItem($"剩余: {_settingsService.GetRemainingTimeText()}");
         remainingItem.Enabled = false;
         _contextMenu.Items.Add(remainingItem);
+
+        // 下一次自动关机
+        var scheduledShutdownItem = new ToolStripMenuItem("自动关机: 未启用")
+        {
+            Enabled = false
+        };
+        _contextMenu.Items.Add(scheduledShutdownItem);
 
         _contextMenu.Items.Add(new ToolStripSeparator());
 
@@ -530,6 +538,29 @@ public class MainForm : Form
         UpdateNotifyIconText();
     }
 
+    private void OnScheduledShutdownDue(object? sender, ScheduledShutdownEventArgs e)
+    {
+        if (InvokeRequired)
+        {
+            Invoke(() => OnScheduledShutdownDue(sender, e));
+            return;
+        }
+
+        var remainingSeconds = Math.Max(0, e.RemainingSeconds);
+        TimeLimitActionForm.ShowAndExecute(
+            TimeLimitAction.Shutdown,
+            () =>
+            {
+                _monitorService.MarkScheduledShutdownExecuted(e.Schedule);
+                SystemActionService.Shutdown();
+            },
+            _settingsService.VerifyPassword,
+            remainingSeconds,
+            "家长控制 - 自动关机",
+            $"已到自动关机时间 {e.Schedule.Time}\n将在{remainingSeconds}秒后关闭电脑",
+            () => _monitorService.CancelScheduledShutdown(e.Schedule));
+    }
+
     private void OnAppBlocked(object? sender, BlockedAppEventArgs e)
     {
         _notifyIcon?.ShowBalloonTip(3000, "程序已被阻止", 
@@ -641,6 +672,7 @@ public class MainForm : Form
 
         // 使用生效的配置（考虑场景模板）
         var effectiveSettings = _settingsService.GetEffectiveSettings();
+        var scheduledShutdownText = GetScheduledShutdownToolTipText(effectiveSettings);
 
         if (effectiveSettings.EnableDailyLimit)
         {
@@ -678,7 +710,7 @@ public class MainForm : Form
 
         // 托盘提示（限制127字符）
         var version = UpdateService.CurrentVersionString;
-        var toolTipText = $"家长控制 v{version} [{remoteStatus}]\n状态: {status}\n剩余: {remaining}\n{scenarioText}\n{rulesText}";
+        var toolTipText = $"家长控制 v{version} [{remoteStatus}]\n状态: {status}\n剩余: {remaining}\n{scheduledShutdownText}\n{scenarioText}\n{rulesText}";
         _notifyIcon.Text = toolTipText.Length > 127 ? toolTipText.Substring(0, 124) + "..." : toolTipText;
         
         // 更新菜单项
@@ -701,8 +733,110 @@ public class MainForm : Form
             if (_contextMenu.Items.Count > index)
             {
                 _contextMenu.Items[index].Text = $"剩余: {remaining}";
+                index++;
+            }
+            // 自动关机时间
+            if (_contextMenu.Items.Count > index)
+            {
+                _contextMenu.Items[index].Text = GetScheduledShutdownMenuText(effectiveSettings);
             }
         }
+    }
+
+    private static string GetScheduledShutdownToolTipText(AppSettings settings)
+    {
+        if (!settings.EnableScheduledShutdown)
+        {
+            return "自动关机: 未启用";
+        }
+
+        var next = GetNextScheduledShutdown(settings);
+        if (next is null)
+        {
+            return "自动关机: 未配置";
+        }
+
+        return $"自动关机: {FormatScheduledShutdownForToolTip(next.Value)}";
+    }
+
+    private static string GetScheduledShutdownMenuText(AppSettings settings)
+    {
+        if (!settings.EnableScheduledShutdown)
+        {
+            return "自动关机: 未启用";
+        }
+
+        var enabledSchedules = settings.ScheduledShutdowns
+            .Where(schedule => schedule.IsEnabled)
+            .ToList();
+        if (enabledSchedules.Count == 0)
+        {
+            return "自动关机: 未配置";
+        }
+
+        var next = GetNextScheduledShutdown(settings);
+        if (next is null)
+        {
+            return "自动关机: 未配置";
+        }
+
+        var suffix = enabledSchedules.Count > 1 ? $"（等 {enabledSchedules.Count} 个时间点）" : string.Empty;
+        return $"自动关机: {next.Value:yyyy-MM-dd HH:mm}{suffix}";
+    }
+
+    private static DateTime? GetNextScheduledShutdown(AppSettings settings)
+    {
+        if (!settings.EnableScheduledShutdown)
+        {
+            return null;
+        }
+
+        var now = DateTime.Now;
+        DateTime? next = null;
+
+        foreach (var schedule in settings.ScheduledShutdowns.Where(schedule => schedule.IsEnabled))
+        {
+            if (!TimeOnly.TryParse(schedule.Time, out var time))
+            {
+                continue;
+            }
+
+            for (var dayOffset = 0; dayOffset <= 7; dayOffset++)
+            {
+                var date = now.Date.AddDays(dayOffset);
+                var dayOfWeek = (int)date.DayOfWeek;
+                if (schedule.DaysOfWeek.Count > 0 && !schedule.DaysOfWeek.Contains(dayOfWeek))
+                {
+                    continue;
+                }
+
+                var candidate = date.Add(time.ToTimeSpan());
+                if (candidate < now)
+                {
+                    continue;
+                }
+
+                next = next is null || candidate < next.Value ? candidate : next;
+                break;
+            }
+        }
+
+        return next;
+    }
+
+    private static string FormatScheduledShutdownForToolTip(DateTime value)
+    {
+        var today = DateTime.Today;
+        if (value.Date == today)
+        {
+            return $"今天 {value:HH:mm}";
+        }
+        if (value.Date == today.AddDays(1))
+        {
+            return $"明天 {value:HH:mm}";
+        }
+
+        return $"{value:M/d HH:mm}";
     }
 
     private void OnRemoteConnectionStateChanged(object? sender, bool connected)

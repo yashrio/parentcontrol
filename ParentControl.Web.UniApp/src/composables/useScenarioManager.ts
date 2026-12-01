@@ -1,8 +1,54 @@
-import type { ScenarioTemplate, ScenarioTemplateInfo } from '@/types'
+import type { ScenarioTemplate } from '@/types'
 import { computed, ref } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { webSocketService } from '@/services/websocket'
 import { MessageType, RemoteActionType } from '@/types'
+import { clampNumber, normalizeProcessName, SETTINGS_LIMITS } from '@/utils/settingsLimits'
+
+function normalizeScenarioPayload(scenario: Partial<ScenarioTemplate>, keepId: boolean): ScenarioTemplate {
+  return {
+    id: keepId ? (scenario.id || '') : '',
+    name: scenario.name?.trim() || '新场景',
+    description: scenario.description || '',
+    isEnabled: scenario.isEnabled ?? true,
+    maxDailyMinutes: clampNumber(
+      scenario.maxDailyMinutes,
+      SETTINGS_LIMITS.maxDailyMinutes.min,
+      SETTINGS_LIMITS.maxDailyMinutes.max,
+      SETTINGS_LIMITS.maxDailyMinutes.default,
+    ),
+    enableDailyLimit: scenario.enableDailyLimit ?? true,
+    enableTimeSlotLimit: scenario.enableTimeSlotLimit ?? false,
+    allowedTimeSlots: scenario.allowedTimeSlots || [],
+    actionOnTimeLimit: scenario.actionOnTimeLimit === RemoteActionType.Shutdown
+      ? RemoteActionType.Shutdown
+      : RemoteActionType.LockScreen,
+    timeLimitWarningSeconds: clampNumber(
+      scenario.timeLimitWarningSeconds,
+      SETTINGS_LIMITS.timeLimitWarningSeconds.min,
+      SETTINGS_LIMITS.timeLimitWarningSeconds.max,
+      SETTINGS_LIMITS.timeLimitWarningSeconds.default,
+    ),
+    timeLimitActionDelaySeconds: clampNumber(
+      scenario.timeLimitActionDelaySeconds,
+      SETTINGS_LIMITS.timeLimitActionDelaySeconds.min,
+      SETTINGS_LIMITS.timeLimitActionDelaySeconds.max,
+      SETTINGS_LIMITS.timeLimitActionDelaySeconds.default,
+    ),
+    blockedApps: (scenario.blockedApps || []).map((app) => {
+      const processName = normalizeProcessName(app.processName)
+      return {
+        name: app.name?.trim() || processName,
+        processName,
+        executablePath: app.executablePath?.trim() || undefined,
+        isEnabled: app.isEnabled ?? true,
+        enableBlockTimeSlots: app.enableBlockTimeSlots ?? false,
+        blockTimeSlots: app.blockTimeSlots || [],
+        blockCount: app.blockCount ?? 0,
+      }
+    }),
+  }
+}
 
 // 场景管理
 export function useScenarioManager() {
@@ -84,20 +130,7 @@ export function useScenarioManager() {
 
     isLoading.value = true
     try {
-      const newScenario: ScenarioTemplate = {
-        id: '', // 由客户端生成
-        name: scenario.name || '新场景',
-        description: scenario.description || '',
-        isEnabled: true,
-        maxDailyMinutes: scenario.maxDailyMinutes || 120,
-        enableDailyLimit: scenario.enableDailyLimit ?? true,
-        enableTimeSlotLimit: scenario.enableTimeSlotLimit ?? false,
-        allowedTimeSlots: scenario.allowedTimeSlots || [],
-        actionOnTimeLimit: scenario.actionOnTimeLimit || RemoteActionType.LockScreen,
-        timeLimitWarningSeconds: scenario.timeLimitWarningSeconds || 300,
-        timeLimitActionDelaySeconds: scenario.timeLimitActionDelaySeconds || 60,
-        blockedApps: scenario.blockedApps || [],
-      }
+      const newScenario = normalizeScenarioPayload(scenario, false)
 
       const success = webSocketService.sendCommand(
         appStore.selectedDeviceId,
@@ -137,12 +170,13 @@ export function useScenarioManager() {
 
     isLoading.value = true
     try {
+      const normalizedScenario = normalizeScenarioPayload(scenario, true)
       const success = webSocketService.sendCommand(
         appStore.selectedDeviceId,
         RemoteActionType.UpdateConfig,
         {
           type: 'updateScenario',
-          scenario,
+          scenario: normalizedScenario,
         },
       )
 

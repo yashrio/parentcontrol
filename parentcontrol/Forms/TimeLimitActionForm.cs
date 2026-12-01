@@ -14,6 +14,9 @@ public class TimeLimitActionForm : Form
     private readonly Action _onExecute;
     private readonly Func<string, bool> _verifyPassword;
     private readonly int _countdownSeconds;
+    private readonly string _title;
+    private readonly string? _message;
+    private readonly Action? _onCancel;
     private int _countdown;
     private bool _isCancelled;
     private bool _hasExecuted;
@@ -29,12 +32,22 @@ public class TimeLimitActionForm : Form
     public bool IsCancelled => _isCancelled;
     public bool HasExecuted => _hasExecuted;
 
-    public TimeLimitActionForm(TimeLimitAction action, Action onExecute, Func<string, bool> verifyPassword, int countdownSeconds)
+    public TimeLimitActionForm(
+        TimeLimitAction action,
+        Action onExecute,
+        Func<string, bool> verifyPassword,
+        int countdownSeconds,
+        string? title = null,
+        string? message = null,
+        Action? onCancel = null)
     {
         _action = action;
         _onExecute = onExecute;
         _verifyPassword = verifyPassword;
         _countdownSeconds = countdownSeconds;
+        _title = title ?? "家长控制 - 使用时间已到";
+        _message = message;
+        _onCancel = onCancel;
         _countdown = countdownSeconds;
         _isCancelled = false;
         _hasExecuted = false;
@@ -47,7 +60,7 @@ public class TimeLimitActionForm : Form
     private void SetupForm()
     {
         var actionText = _action == TimeLimitAction.LockScreen ? "锁屏" : "关机";
-        Text = "家长控制 - 使用时间已到";
+        Text = _title;
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -74,7 +87,7 @@ public class TimeLimitActionForm : Form
 
         lblMessage = new Label
         {
-            Text = $"今日使用时间已达上限\n将在{_countdownSeconds}秒后{actionText}",
+            Text = _message ?? $"今日使用时间已达上限\n将在{_countdownSeconds}秒后{actionText}",
             Location = new Point(70, 20),
             Size = new Size(300, 45),
             Font = new Font("微软雅黑", 11),
@@ -146,6 +159,7 @@ public class TimeLimitActionForm : Form
                         return;
                     }
 
+                    _onCancel?.Invoke();
                     _isCancelled = true;
                     DialogResult = DialogResult.Cancel;
                     Close();
@@ -309,7 +323,14 @@ public class TimeLimitActionForm : Form
     /// <summary>
     /// 显示倒计时窗体（非阻塞），倒计时结束后自动执行动作
     /// </summary>
-    public static void ShowAndExecute(TimeLimitAction action, Action onExecute, Func<string, bool> verifyPassword, int countdownSeconds)
+    public static void ShowAndExecute(
+        TimeLimitAction action,
+        Action onExecute,
+        Func<string, bool> verifyPassword,
+        int countdownSeconds,
+        string? title = null,
+        string? message = null,
+        Action? onCancel = null)
     {
         // 如果倒计时为0，直接执行不显示弹窗
         if (countdownSeconds <= 0)
@@ -324,7 +345,14 @@ public class TimeLimitActionForm : Form
             return;
         }
 
-        var form = new TimeLimitActionForm(action, onExecute, verifyPassword, countdownSeconds);
+        var form = new TimeLimitActionForm(
+            action,
+            onExecute,
+            verifyPassword,
+            countdownSeconds,
+            title,
+            message,
+            onCancel);
         _currentInstance = form;
 
         form.FormClosed += (s, e) =>

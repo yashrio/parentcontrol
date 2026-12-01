@@ -19,6 +19,6 @@ public class AppUsageSession
     /// 时长（秒）
     /// </summary>
     public int DurationSeconds => EndTime.HasValue
-        ? (int)(EndTime.Value - StartTime).TotalSeconds
-        : (int)(DateTime.Now - StartTime).TotalSeconds;
+        ? (int)Math.Round((EndTime.Value - StartTime).TotalSeconds, MidpointRounding.AwayFromZero)
+        : (int)Math.Round((DateTime.Now - StartTime).TotalSeconds, MidpointRounding.AwayFromZero);
 }

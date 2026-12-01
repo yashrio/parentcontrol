@@ -42,8 +42,20 @@ export interface AppUsageInfo {
   totalSeconds: number
   foregroundSeconds: number
   backgroundSeconds: number
+  runningSeconds?: number
   isActive: boolean
   executablePath?: string
+}
+
+// 全局/场景禁用应用信息
+export interface BlockedAppInfo {
+  name: string
+  processName: string
+  executablePath?: string
+  isEnabled: boolean
+  enableBlockTimeSlots?: boolean
+  blockTimeSlots?: TimeSlot[]
+  blockCount: number
 }
 
 // 设备状态
@@ -64,8 +76,11 @@ export interface DeviceStatus {
   actionOnTimeLimit: RemoteActionType
   timeLimitWarningSeconds: number
   timeLimitActionDelaySeconds: number
+  idleTimeoutSeconds: number
   timeSlotsCount: number
   blockedAppsCount: number
+  allowedTimeSlots?: TimeSlot[]
+  blockedApps?: BlockedAppInfo[]
   appUsages?: AppUsageInfo[]
   version?: string  // 设备当前版本号
   // 场景模板
@@ -74,7 +89,12 @@ export interface DeviceStatus {
   // 定时关机
   enableScheduledShutdown: boolean
   scheduledShutdownCount: number
+  scheduledShutdownGraceSeconds: number
   scheduledShutdowns?: ScheduledShutdownTime[]
+  // 自动更新设置
+  autoCheckUpdate?: boolean
+  updateCheckIntervalMinutes?: number
+  updateChannel?: 'stable' | 'beta'
 }
 
 // 场景模板信息（简化版，用于设备状态）
@@ -89,7 +109,7 @@ export interface ScenarioTemplateInfo {
   timeSlotsCount: number
   blockedAppsCount: number
   allowedTimeSlots: TimeSlot[]
-  blockedApps: Omit<BlockedAppInScenario, 'blockTimeSlots'>[]
+  blockedApps: BlockedAppInfo[]
   actionOnTimeLimit: RemoteActionType
   timeLimitWarningSeconds: number
   timeLimitActionDelaySeconds: number
@@ -132,11 +152,18 @@ export interface AppConfig {
   actionOnTimeLimit: RemoteActionType
   timeLimitWarningSeconds: number
   timeLimitActionDelaySeconds: number
+  idleTimeoutSeconds: number
   timeSlotsCount: number
   blockedAppsCount: number
   allowedTimeSlots?: TimeSlot[]
+  blockedApps?: BlockedAppInfo[]
   enableScheduledShutdown: boolean
+  scheduledShutdownCount: number
   scheduledShutdowns?: ScheduledShutdownTime[]
+  scheduledShutdownGraceSeconds: number
+  autoCheckUpdate: boolean
+  updateCheckIntervalMinutes: number
+  updateChannel: 'stable' | 'beta'
 }
 
 // 应用使用会话

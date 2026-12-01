@@ -20,7 +20,7 @@ public class MonitorService : IDisposable
     private bool _timeSlotWarningShown;  // 时间段警告是否已显示
     private bool _isActionExecuted;
     private DateTime _lastCheckTime;
-    private HashSet<string> _executedScheduledShutdowns = new();  // 今天已执行的定时关机（格式：HH:mm）
+    private readonly ScheduledShutdownStateService _scheduledShutdownStateService;
     /// <summary>
     /// 当超时时触发
     /// </summary>
@@ -57,6 +57,11 @@ public class MonitorService : IDisposable
     public event EventHandler? LockReleased;
 
     /// <summary>
+    /// 当定时关机进入宽限期或需要执行时触发
+    /// </summary>
+    public event EventHandler<ScheduledShutdownEventArgs>? ScheduledShutdownDue;
+
+    /// <summary>
     /// 是否已锁定
     /// </summary>
     public bool IsLocked => _isLocked;
@@ -70,9 +75,10 @@ public class MonitorService : IDisposable
     {
         _settingsService = settingsService;
         _appTrackerService = appTrackerService;
+        _scheduledShutdownStateService = new ScheduledShutdownStateService();
         _monitorTimer = new System.Windows.Forms.Timer();
         _monitorTimer.Tick += OnMonitorTick;
-        _lastCheckTime = DateTime.Now;
+        _lastCheckTime = DateTime.UtcNow;
         _warningShown = false;
         _sessionWindow = new SessionNotificationWindow(OnSessionUnlock, OnSessionLock);
 
@@ -101,9 +107,16 @@ public class MonitorService : IDisposable
         _warningShown = false;
         _timeSlotWarningShown = false;
         _isActionExecuted = false;
-        _lastCheckTime = DateTime.Now;
+        _lastCheckTime = DateTime.UtcNow;
         _monitorTimer.Interval = _settingsService.Settings.MonitorIntervalSeconds * 1000;
         _monitorTimer.Start();
+
+        // A machine booted after a scheduled time must be shut down again immediately.
+        var startupSettings = _settingsService.GetEffectiveSettings();
+        if (startupSettings.EnableScheduledShutdown)
+        {
+            CheckScheduledShutdown(startupSettings);
+        }
 
         // 启动应用跟踪服务
         _appTrackerService?.Start();
@@ -117,7 +130,6 @@ public class MonitorService : IDisposable
             _warningShown = false;
             _timeSlotWarningShown = false;
             _isActionExecuted = false;
-            _executedScheduledShutdowns.Clear();
         }
 
         // 启动时检查是否已经超时
@@ -145,6 +157,11 @@ public class MonitorService : IDisposable
         {
             _isLocked = false;
         }
+
+        if (_isLocked)
+        {
+            _appTrackerService?.PauseTracking();
+        }
     }
 
     /// <summary>
@@ -154,7 +171,7 @@ public class MonitorService : IDisposable
     {
         _isRunning = false;
         _monitorTimer.Stop();
-        _appTrackerService?.Stop();
+        _appTrackerService?.PauseTracking();
     }
 
     /// <summary>
@@ -187,7 +204,6 @@ public class MonitorService : IDisposable
             _warningShown = false;
             _timeSlotWarningShown = false;
             _isActionExecuted = false;
-            _executedScheduledShutdowns.Clear();
         }
 
         // 检查是否超时
@@ -222,6 +238,11 @@ public class MonitorService : IDisposable
         {
             _isLocked = false;
             _isActionExecuted = false;
+            _lastCheckTime = DateTime.UtcNow;
+            if (!_isSessionLocked)
+            {
+                _appTrackerService?.ResumeTracking();
+            }
             // 触发锁定解除事件
             LockReleased?.Invoke(this, EventArgs.Empty);
         }
@@ -241,8 +262,11 @@ public class MonitorService : IDisposable
         _warningShown = false;
         _timeSlotWarningShown = false;
         _isActionExecuted = false;
-        _lastCheckTime = DateTime.Now;
-        _executedScheduledShutdowns.Clear();
+        _lastCheckTime = DateTime.UtcNow;
+        if (!_isSessionLocked)
+        {
+            _appTrackerService?.ResumeTracking();
+        }
     }
 
     private void OnMonitorTick(object? sender, EventArgs e)
@@ -262,9 +286,7 @@ public class MonitorService : IDisposable
             System.Diagnostics.Debug.WriteLine($"[Monitor] Active config: {(scenario?.Name ?? "Default")}, MaxMinutes={settings.MaxDailyMinutes}");
         }
 
-        var now = DateTime.Now;
-        var elapsed = (int)(now - _lastCheckTime).TotalSeconds;
-        _lastCheckTime = now;
+        var now = DateTime.UtcNow;
 
         // 定时关机检查（不受锁屏状态影响）
         if (settings.EnableScheduledShutdown)
@@ -275,6 +297,8 @@ public class MonitorService : IDisposable
         // 如果处于锁屏状态，不积累时长
         if (_isLocked || _isSessionLocked)
         {
+            _appTrackerService?.PauseTracking();
+            _lastCheckTime = now;
             return;
         }
 
@@ -287,11 +311,16 @@ public class MonitorService : IDisposable
             _warningShown = false;
             _timeSlotWarningShown = false;
             _isActionExecuted = false;
-            _executedScheduledShutdowns.Clear();
         }
 
-        // 更新使用时长
-        _settingsService.AddUsageSeconds(elapsed);
+        // 更新实际活跃使用时长；空闲阈值内视为仍在使用，超过阈值后裁剪
+        var idle = _appTrackerService?.GetIdleTime() ?? TimeSpan.Zero;
+        var idleThreshold = _appTrackerService?.GetIdleThreshold()
+            ?? TimeSpan.FromSeconds(Math.Max(0, settings.IdleTimeoutSeconds));
+        var (_, activeDuration) = UsageMath.GetActiveInterval(
+            _lastCheckTime, now, idle, idleThreshold);
+        _lastCheckTime = now;
+        _settingsService.AddUsageMilliseconds((long)activeDuration.TotalMilliseconds);
         UsageUpdated?.Invoke(this, new UsageUpdateEventArgs
         {
             TotalSeconds = _settingsService.Usage.TotalSeconds,
@@ -363,7 +392,7 @@ public class MonitorService : IDisposable
     }
 
     /// <summary>
-    /// 检查是否到达定时关机时间
+    /// 检查是否需要执行定时关机。时间已过但处于新的开机周期时也会执行。
     /// </summary>
     private void CheckScheduledShutdown(AppSettings settings)
     {
@@ -373,8 +402,6 @@ public class MonitorService : IDisposable
         }
 
         var now = DateTime.Now;
-        var currentTime = now.ToString("HH:mm");
-        var currentDayOfWeek = (int)now.DayOfWeek;
 
         foreach (var schedule in settings.ScheduledShutdowns)
         {
@@ -383,39 +410,67 @@ public class MonitorService : IDisposable
                 continue;
             }
 
-            // 检查是否匹配当前时间
-            if (schedule.Time != currentTime)
+            var evaluation = _scheduledShutdownStateService.Evaluate(
+                schedule,
+                now,
+                settings.ScheduledShutdownGraceSeconds);
+            if (evaluation.Decision == ScheduledShutdownDecision.None)
             {
                 continue;
             }
 
-            // 检查是否匹配当前星期
-            if (schedule.DaysOfWeek.Count > 0 && !schedule.DaysOfWeek.Contains(currentDayOfWeek))
+            var args = new ScheduledShutdownEventArgs
             {
-                continue;
-            }
+                Schedule = schedule,
+                RemainingSeconds = evaluation.RemainingSeconds,
+                Time = evaluation.Time
+            };
 
-            // 检查今天是否已执行过此时间点的关机
-            if (_executedScheduledShutdowns.Contains(schedule.Time))
+            System.Diagnostics.Debug.WriteLine(
+                $"[Monitor] 定时关机进入执行流程: {schedule.Time}, 剩余 {evaluation.RemainingSeconds} 秒");
+            if (ScheduledShutdownDue is null)
             {
-                continue;
+                if (evaluation.Decision == ScheduledShutdownDecision.Execute)
+                {
+                    MarkScheduledShutdownExecuted(schedule);
+                    try
+                    {
+                        SystemActionService.Shutdown();
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"定时关机执行失败: {ex.Message}");
+                    }
+                }
             }
-
-            // 标记为已执行并执行关机
-            _executedScheduledShutdowns.Add(schedule.Time);
-            System.Diagnostics.Debug.WriteLine($"[Monitor] 定时关机触发: {schedule.Time}");
-
-            try
+            else
             {
-                SystemActionService.Shutdown();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"定时关机执行失败: {ex.Message}");
+                ScheduledShutdownDue.Invoke(this, args);
             }
 
             return;
         }
+    }
+
+    public void MarkScheduledShutdownExecuted(ScheduledShutdownTime schedule)
+    {
+        _scheduledShutdownStateService.MarkExecuted(schedule, DateTime.Now);
+    }
+
+    public void CancelScheduledShutdown(ScheduledShutdownTime schedule)
+    {
+        _scheduledShutdownStateService.Cancel(schedule, DateTime.Now);
+        UpdateNotifyIconTextForScheduledShutdown();
+    }
+
+    private void UpdateNotifyIconTextForScheduledShutdown()
+    {
+        // UsageUpdated is already used by MainForm as the tray refresh signal.
+        UsageUpdated?.Invoke(this, new UsageUpdateEventArgs
+        {
+            TotalSeconds = _settingsService.Usage.TotalSeconds,
+            RemainingMinutes = _settingsService.GetRemainingMinutes()
+        });
     }
 
     private void CheckBlockedApps(AppSettings settings)
@@ -485,13 +540,7 @@ public class MonitorService : IDisposable
     /// </summary>
     public int GetRemainingSeconds()
     {
-        if (!_settingsService.Settings.EnableDailyLimit)
-        {
-            return -1; // 无限制
-        }
-        var maxSeconds = _settingsService.Settings.MaxDailyMinutes * 60;
-        var usedSeconds = _settingsService.Usage.TotalSeconds;
-        return Math.Max(0, maxSeconds - usedSeconds);
+        return _settingsService.GetRemainingSeconds();
     }
 
     public void Dispose()
@@ -506,9 +555,9 @@ public class MonitorService : IDisposable
     {
         _isSessionLocked = true;
         // 暂停应用追踪，避免锁屏期间错误累积前台时间
-        _appTrackerService?.Stop();
+        _appTrackerService?.PauseTracking();
         // 重置 _lastCheckTime 以避免解锁时计算锁屏期间的时间
-        _lastCheckTime = DateTime.Now;
+        _lastCheckTime = DateTime.UtcNow;
     }
 
     private void OnSessionUnlock()
@@ -519,9 +568,12 @@ public class MonitorService : IDisposable
         }
 
         _isSessionLocked = false;
-        _lastCheckTime = DateTime.Now;  // 防止解锁后计算锁屏期间的时间
+        _lastCheckTime = DateTime.UtcNow; // 防止解锁后计算锁屏期间的时间
         // 恢复应用追踪
-        _appTrackerService?.Start();
+        if (!_isLocked)
+        {
+            _appTrackerService?.ResumeTracking();
+        }
 
         // 先检查日期变化，重置使用记录
         var currentUsage = _settingsService.Usage;
@@ -532,7 +584,6 @@ public class MonitorService : IDisposable
             _warningShown = false;
             _timeSlotWarningShown = false;
             _isActionExecuted = false;
-            _executedScheduledShutdowns.Clear();
         }
 
         // 如果已经执行过超时动作且仍然锁定，重新评估状态
@@ -682,5 +733,12 @@ public class TimeSlotWarningEventArgs : EventArgs
 {
     public int RemainingSeconds { get; set; }
     public TimeLimitAction Action { get; set; }
+}
+
+public class ScheduledShutdownEventArgs : EventArgs
+{
+    public ScheduledShutdownTime Schedule { get; set; } = null!;
+    public int RemainingSeconds { get; set; }
+    public string Time { get; set; } = string.Empty;
 }
     #endregion

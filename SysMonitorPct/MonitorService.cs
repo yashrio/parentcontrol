@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using System.Text.Json;
 
 namespace SysMonitorPct;
 
@@ -16,11 +17,12 @@ public class MonitorService
     
     private DateTime _lastRestoreTime = DateTime.MinValue;
     private DateTime _lastProcessCheckTime = DateTime.MinValue;
+    private bool _pendingUpdateStartNoticeLogged;
     
     /// <summary>
     /// 监控间隔（秒）
     /// </summary>
-    public int MonitorIntervalSeconds { get; set; } = 10;
+    public int MonitorIntervalSeconds { get; set; } = 3;
     
     /// <summary>
     /// 最小恢复间隔（秒）- 防止频繁恢复
@@ -30,17 +32,13 @@ public class MonitorService
     /// <summary>
     /// 进程检查间隔（秒）
     /// </summary>
-    public int ProcessCheckIntervalSeconds { get; set; } = 30;
+    public int ProcessCheckIntervalSeconds { get; set; } = 3;
 
     public MonitorService(ILogger<MonitorService> logger)
     {
         _logger = logger;
         
-        // 获取当前程序目录（假设监控服务与被监控程序在同一目录）
-        var currentDir = AppDomain.CurrentDomain.BaseDirectory;
-        var parentDir = Directory.GetParent(currentDir)?.FullName ?? currentDir;
-        
-        _targetExePath = Path.Combine(parentDir, "parentcontrol", _targetExeName);
+        _targetExePath = FindTargetExecutable();
         
         // 备份目录
         var backupDir = Path.Combine(
@@ -125,10 +123,39 @@ public class MonitorService
     /// </summary>
     public void PerformCheck()
     {
-        // 更新进行中时跳过检查，避免干扰
-        if (IsUpdateInProgress())
+        var updateInProgress = IsUpdateInProgress();
+        if (updateInProgress && IsPendingUpdateFresh())
         {
+            // The flag may still be being written by the downloader; do not race it.
             return;
+        }
+
+        if (updateInProgress)
+        {
+            if (!_pendingUpdateStartNoticeLogged)
+            {
+                RuntimeLog.Write(
+                    "session-agent",
+                    "Pending update found; starting ParentControl so its startup updater can apply it");
+                _pendingUpdateStartNoticeLogged = true;
+            }
+
+            // A valid pending update must be applied by ParentControl at startup.
+            // Do not restore the backup while the updater may be replacing files.
+            if (!File.Exists(_targetExePath))
+            {
+                if (!IsPendingUpdateStuck())
+                {
+                    return;
+                }
+
+                DeletePendingUpdateFlag("update is stuck and target executable is missing");
+            }
+            else
+            {
+                CheckAndStartProcess();
+                return;
+            }
         }
 
         // 检查文件是否存在
@@ -154,10 +181,53 @@ public class MonitorService
     {
         try
         {
-            var flagFilePath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                "ParentControl", "Updates", "update.pending");
-            return File.Exists(flagFilePath);
+            if (!File.Exists(PendingUpdateFilePath))
+            {
+                return false;
+            }
+
+            // Never inspect or delete a flag that may still be in the middle of a write.
+            if (IsPendingUpdateFresh())
+            {
+                return true;
+            }
+
+            var json = File.ReadAllText(PendingUpdateFilePath);
+            using var document = JsonDocument.Parse(json);
+            if (!document.RootElement.TryGetProperty("updateFilePath", out var pathProperty))
+            {
+                DeletePendingUpdateFlag("updateFilePath is missing");
+                return false;
+            }
+
+            var updateFilePath = pathProperty.GetString();
+            if (string.IsNullOrWhiteSpace(updateFilePath) || !File.Exists(updateFilePath))
+            {
+                DeletePendingUpdateFlag("update file is missing");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DeletePendingUpdateFlag($"flag is invalid: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static string PendingUpdateFilePath { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "ParentControl",
+        "Updates",
+        "update.pending");
+
+    private static bool IsPendingUpdateFresh()
+    {
+        try
+        {
+            return File.Exists(PendingUpdateFilePath) &&
+                   DateTime.Now - File.GetLastWriteTime(PendingUpdateFilePath) < TimeSpan.FromSeconds(10);
         }
         catch
         {
@@ -165,12 +235,44 @@ public class MonitorService
         }
     }
 
+    private static bool IsPendingUpdateStuck()
+    {
+        try
+        {
+            return File.Exists(PendingUpdateFilePath) &&
+                   DateTime.Now - File.GetLastWriteTime(PendingUpdateFilePath) > TimeSpan.FromMinutes(2);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static void DeletePendingUpdateFlag(string reason)
+    {
+        try
+        {
+            if (File.Exists(PendingUpdateFilePath))
+            {
+                File.Delete(PendingUpdateFilePath);
+            }
+            RuntimeLog.Write("session-agent", $"Removed pending update flag: {reason}");
+        }
+        catch (Exception ex)
+        {
+            RuntimeLog.Write("session-agent", $"Failed to remove pending update flag: {ex.Message}");
+        }
+    }
+
     private void CheckAndStartProcess()
     {
         try
         {
-            // 检查进程是否在运行
-            var processes = Process.GetProcessesByName("parentcontrol");
+            // A session agent only owns the parentcontrol process in its own session.
+            var currentSessionId = Process.GetCurrentProcess().SessionId;
+            var processes = Process.GetProcessesByName("parentcontrol")
+                .Where(process => process.SessionId == currentSessionId)
+                .ToArray();
             if (processes.Length == 0)
             {
                 _logger.LogInformation("ParentControl 进程未运行，尝试启动...");
@@ -311,5 +413,28 @@ public class MonitorService
     public void Dispose()
     {
         _fileWatcher?.Dispose();
+    }
+
+    private static string FindTargetExecutable()
+    {
+        var searchDirectory = new DirectoryInfo(AppContext.BaseDirectory);
+        var candidates = new List<string>();
+
+        // The normal publish layout is publish\parentcontrol\parentcontrol.exe.
+        candidates.Add(Path.Combine(searchDirectory.FullName, "parentcontrol", "parentcontrol.exe"));
+
+        // Also support SysMonitorPct and parentcontrol installed as sibling directories.
+        for (var directory = searchDirectory; directory is not null; directory = directory.Parent)
+        {
+            candidates.Add(Path.Combine(directory.FullName, "parentcontrol", "parentcontrol.exe"));
+
+            if (directory.Parent is not null)
+            {
+                candidates.Add(Path.Combine(directory.Parent.FullName, "parentcontrol", "parentcontrol.exe"));
+            }
+        }
+
+        return candidates.FirstOrDefault(File.Exists)
+            ?? candidates[0];
     }
 }

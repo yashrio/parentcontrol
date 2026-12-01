@@ -50,31 +50,7 @@ public class DevicesController : ControllerBase
     public IActionResult GetOnlineDevicesWithStatus()
     {
         var devices = _deviceManager.GetOnlineDevices();
-        return Ok(devices.Select(d => new
-        {
-            deviceId = d.DeviceId,
-            isOnline = d.IsOnline,
-            isLocked = d.IsLocked,
-            lastSeen = d.LastSeen.ToString("o"),
-            usageSeconds = d.UsageSeconds,
-            remainingSeconds = d.RemainingSeconds,
-            maxDailyMinutes = d.MaxDailyMinutes,
-            enableDailyLimit = d.EnableDailyLimit,
-            enableTimeSlotLimit = d.EnableTimeSlotLimit,
-            enableAppBlocking = d.EnableAppBlocking,
-            monitorIntervalSeconds = d.MonitorIntervalSeconds,
-            actionOnTimeLimit = d.ActionOnTimeLimit,
-            timeLimitWarningSeconds = d.TimeLimitWarningSeconds,
-            timeLimitActionDelaySeconds = d.TimeLimitActionDelaySeconds,
-            timeSlotsCount = d.TimeSlotsCount,
-            blockedAppsCount = d.BlockedAppsCount,
-            sessionStartTime = d.SessionStartTime?.ToString("o"),
-            blockCount = d.BlockCount,
-            appUsages = d.AppUsages,
-            version = d.Version,
-            scenarioTemplates = d.ScenarioTemplates,
-            activeScenarioId = d.ActiveScenarioId
-        }));
+        return Ok(devices);
     }
     /// <summary>
     /// 获取在线设备

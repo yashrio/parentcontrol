@@ -17,7 +17,16 @@ public class DailyUsageRecord
     /// <summary>
     /// 累计使用时长（秒）
     /// </summary>
-    public int TotalSeconds { get; set; }
+    public int TotalSeconds
+    {
+        get => (int)Math.Round(TotalMilliseconds / 1000.0, MidpointRounding.AwayFromZero);
+        set => TotalMilliseconds = value * 1000L;
+    }
+
+    /// <summary>
+    /// 累计使用时长（毫秒），精度高于兼容用的秒字段。
+    /// </summary>
+    public long TotalMilliseconds { get; set; }
 
     /// <summary>
     /// 会话开始时间

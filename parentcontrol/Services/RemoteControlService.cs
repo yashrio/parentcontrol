@@ -17,6 +17,7 @@ public class RemoteControlService : IDisposable
     private readonly StatusReporter _statusReporter;
     private readonly SettingsService _settingsService;
     private readonly MonitorService _monitorService;
+    private readonly UpdateService? _updateService;
     private readonly ILogger<RemoteControlService> _logger;
     private readonly string _deviceId;
     private readonly string _token;
@@ -35,13 +36,15 @@ public class RemoteControlService : IDisposable
         string token,
         SettingsService settingsService,
         MonitorService monitorService,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        UpdateService? updateService = null)
     {
         _deviceId = deviceId;
         _token = token;
         _serverUrl = serverUrl;
         _settingsService = settingsService;
         _monitorService = monitorService;
+        _updateService = updateService;
         _logger = loggerFactory.CreateLogger<RemoteControlService>();
 
         // 创建远程控制客户端
@@ -190,7 +193,7 @@ public class RemoteControlService : IDisposable
             LastSeen = DateTime.UtcNow,
             IsLocked = _monitorService.IsLocked,
             UsageSeconds = _settingsService.Usage.TotalSeconds,
-            RemainingSeconds = _settingsService.GetRemainingMinutes() * 60,
+            RemainingSeconds = _settingsService.GetRemainingSeconds(),
 
             // 配置摘要
             MaxDailyMinutes = _settingsService.Settings.MaxDailyMinutes,
@@ -201,8 +204,24 @@ public class RemoteControlService : IDisposable
             ActionOnTimeLimit = (RemoteActionType)_settingsService.Settings.ActionOnTimeLimit,
             TimeLimitWarningSeconds = _settingsService.Settings.TimeLimitWarningSeconds,
             TimeLimitActionDelaySeconds = _settingsService.Settings.TimeLimitActionDelaySeconds,
+            IdleTimeoutSeconds = _settingsService.Settings.IdleTimeoutSeconds,
             TimeSlotsCount = _settingsService.Settings.AllowedTimeSlots.Count,
             BlockedAppsCount = _settingsService.Settings.BlockedApps.Count(a => a.IsEnabled),
+            AllowedTimeSlots = _settingsService.Settings.AllowedTimeSlots.Select(ts => new TimeSlotInfo
+            {
+                StartTime = ts.StartTime.ToString("HH:mm"),
+                EndTime = ts.EndTime.ToString("HH:mm"),
+                DaysOfWeek = ts.DaysOfWeek,
+                Description = ts.Description
+            }).ToList(),
+            BlockedApps = _settingsService.Settings.BlockedApps.Select(a => new BlockedAppInfo
+            {
+                Name = a.Name,
+                ProcessName = a.ProcessName,
+                ExecutablePath = a.ExecutablePath,
+                IsEnabled = a.IsEnabled,
+                BlockCount = a.BlockCount
+            }).ToList(),
 
             // 应用使用统计（按前台时长排序，上报前30个应用）
             AppUsages = _settingsService.Usage.AppUsages
@@ -210,9 +229,11 @@ public class RemoteControlService : IDisposable
                 {
                     AppName = a.AppName,
                     ProcessName = a.ProcessName,
+                    ExecutablePath = a.ExecutablePath,
                     TotalSeconds = a.TotalSeconds,
                     ForegroundSeconds = a.ForegroundSeconds,
                     BackgroundSeconds = a.BackgroundSeconds,
+                    RunningSeconds = a.RunningSeconds,
                     IsActive = a.IsActive
                 })
                 .OrderByDescending(a => a.ForegroundSeconds)
@@ -251,6 +272,13 @@ public class RemoteControlService : IDisposable
                         ExecutablePath = a.ExecutablePath,
                         IsEnabled = a.IsEnabled,
                         EnableBlockTimeSlots = a.EnableBlockTimeSlots,
+                        BlockTimeSlots = a.BlockTimeSlots.Select(ts => new TimeSlotInfo
+                        {
+                            StartTime = ts.StartTime.ToString("HH:mm"),
+                            EndTime = ts.EndTime.ToString("HH:mm"),
+                            DaysOfWeek = ts.DaysOfWeek,
+                            Description = ts.Description
+                        }).ToList(),
                         BlockCount = a.BlockCount
                     }).ToList(),
                     ActionOnTimeLimit = (int)s.ActionOnTimeLimit,
@@ -262,13 +290,19 @@ public class RemoteControlService : IDisposable
             // 定时关机信息
             EnableScheduledShutdown = _settingsService.Settings.EnableScheduledShutdown,
             ScheduledShutdownCount = _settingsService.Settings.ScheduledShutdowns.Count,
+            ScheduledShutdownGraceSeconds = _settingsService.Settings.ScheduledShutdownGraceSeconds,
             ScheduledShutdowns = _settingsService.Settings.ScheduledShutdowns.Select(s => new ScheduledShutdownInfo
             {
                 Time = s.Time,
                 DaysOfWeek = s.DaysOfWeek,
                 IsEnabled = s.IsEnabled,
                 Description = s.Description
-            }).ToList()
+            }).ToList(),
+
+            // 自动更新设置
+            AutoCheckUpdate = _settingsService.Settings.AutoCheckUpdate,
+            UpdateCheckIntervalMinutes = _settingsService.Settings.UpdateCheckIntervalMinutes,
+            UpdateChannel = _settingsService.Settings.UpdateChannel
         };
 
         return status;
@@ -294,6 +328,15 @@ public class RemoteControlService : IDisposable
             _logger.LogInformation("Updating configuration...");
             _logger.LogInformation($"Config data type: {config.GetType().Name}");
             _logger.LogInformation($"Config data: {System.Text.Json.JsonSerializer.Serialize(config)}");
+            bool hasAllowedTimeSlots = false;
+            bool hasBlockedApps = false;
+            bool hasScheduledShutdowns = false;
+            bool hasAutoCheckUpdate = false;
+            bool hasUpdateCheckIntervalMinutes = false;
+            bool hasUpdateChannel = false;
+            int suppliedTimeSlotsCount = -1;
+            int suppliedBlockedAppsCount = -1;
+            int suppliedScheduledShutdownCount = -1;
 
             // 处理场景激活命令
             if (config is System.Text.Json.JsonElement jsonElement)
@@ -303,10 +346,70 @@ public class RemoteControlService : IDisposable
 
                 // 检查是否是场景激活命令
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
+                hasAllowedTimeSlots = doc.RootElement.TryGetProperty("allowedTimeSlots", out _);
+                hasBlockedApps = doc.RootElement.TryGetProperty("blockedApps", out _);
+                hasScheduledShutdowns = doc.RootElement.TryGetProperty("scheduledShutdowns", out _);
+                hasAutoCheckUpdate = doc.RootElement.TryGetProperty("autoCheckUpdate", out _);
+                hasUpdateCheckIntervalMinutes = doc.RootElement.TryGetProperty("updateCheckIntervalMinutes", out _);
+                hasUpdateChannel = doc.RootElement.TryGetProperty("updateChannel", out _);
+                if (doc.RootElement.TryGetProperty("timeSlotsCount", out var timeSlotsCountProp) &&
+                    timeSlotsCountProp.ValueKind == System.Text.Json.JsonValueKind.Number)
+                {
+                    suppliedTimeSlotsCount = timeSlotsCountProp.GetInt32();
+                }
+                if (doc.RootElement.TryGetProperty("blockedAppsCount", out var blockedAppsCountProp) &&
+                    blockedAppsCountProp.ValueKind == System.Text.Json.JsonValueKind.Number)
+                {
+                    suppliedBlockedAppsCount = blockedAppsCountProp.GetInt32();
+                }
+                if (doc.RootElement.TryGetProperty("scheduledShutdownCount", out var scheduledShutdownCountProp) &&
+                    scheduledShutdownCountProp.ValueKind == System.Text.Json.JsonValueKind.Number)
+                {
+                    suppliedScheduledShutdownCount = scheduledShutdownCountProp.GetInt32();
+                }
                 if (doc.RootElement.TryGetProperty("type", out var typeProp))
                 {
                     var configType = typeProp.GetString();
                     _logger.LogInformation($"Config type: {configType}");
+
+                    if (configType == "resetLockState")
+                    {
+                        _logger.LogInformation("Detected resetLockState command");
+                        _monitorService.ResetLockState();
+                        return;
+                    }
+
+                    if (configType == "checkUpdate")
+                    {
+                        _logger.LogInformation("Detected checkUpdate command");
+                        TriggerRemoteUpdateCheck();
+                        return;
+                    }
+
+                    if (configType == "changePassword")
+                    {
+                        _logger.LogInformation("Detected changePassword command");
+                        var currentPassword = doc.RootElement.TryGetProperty("currentPassword", out var currentProp)
+                            ? currentProp.GetString() ?? string.Empty
+                            : string.Empty;
+                        var newPassword = doc.RootElement.TryGetProperty("newPassword", out var newProp)
+                            ? newProp.GetString() ?? string.Empty
+                            : string.Empty;
+
+                        if (!_settingsService.VerifyPassword(currentPassword))
+                        {
+                            throw new InvalidOperationException("当前密码不正确");
+                        }
+
+                        if (newPassword.Length < 4)
+                        {
+                            throw new InvalidOperationException("新密码长度至少为4位");
+                        }
+
+                        _settingsService.SetPassword(newPassword);
+                        _logger.LogInformation("Administrator password updated via remote control");
+                        return;
+                    }
 
                     if (configType == "activateScenario")
                     {
@@ -338,6 +441,7 @@ public class RemoteControlService : IDisposable
                             if (scenario != null)
                             {
                                 scenario.Id = Guid.NewGuid().ToString();
+                                SettingsNormalizer.NormalizeScenario(scenario);
                                 _settingsService.AddScenario(scenario);
                                 _logger.LogInformation($"Scenario added: {scenario.Name} (ID: {scenario.Id})");
                                 return;
@@ -359,6 +463,7 @@ public class RemoteControlService : IDisposable
                             });
                             if (scenario != null)
                             {
+                                SettingsNormalizer.NormalizeScenario(scenario);
                                 _settingsService.UpdateScenario(scenario);
                                 _logger.LogInformation($"Scenario updated: {scenario.Name} (ID: {scenario.Id})");
                                 return;
@@ -431,6 +536,7 @@ public class RemoteControlService : IDisposable
 
             if (newSettings != null)
             {
+                SettingsNormalizer.NormalizeSettings(newSettings);
                 _logger.LogInformation($"Deserialized settings: MaxDailyMinutes={newSettings.MaxDailyMinutes}, MonitorIntervalSeconds={newSettings.MonitorIntervalSeconds}");
 
                 // 更新设置
@@ -441,13 +547,30 @@ public class RemoteControlService : IDisposable
                 _settingsService.Settings.ActionOnTimeLimit = newSettings.ActionOnTimeLimit;
                 _settingsService.Settings.TimeLimitWarningSeconds = newSettings.TimeLimitWarningSeconds;
                 _settingsService.Settings.TimeLimitActionDelaySeconds = newSettings.TimeLimitActionDelaySeconds;
+                _settingsService.Settings.IdleTimeoutSeconds = newSettings.IdleTimeoutSeconds;
                 _settingsService.Settings.MonitorIntervalSeconds = newSettings.MonitorIntervalSeconds;
                 _settingsService.Settings.EnableScheduledShutdown = newSettings.EnableScheduledShutdown;
+                _settingsService.Settings.ScheduledShutdownGraceSeconds = newSettings.ScheduledShutdownGraceSeconds;
+
+                if (hasAutoCheckUpdate)
+                {
+                    _settingsService.Settings.AutoCheckUpdate = newSettings.AutoCheckUpdate;
+                }
+                if (hasUpdateCheckIntervalMinutes)
+                {
+                    _settingsService.Settings.UpdateCheckIntervalMinutes = newSettings.UpdateCheckIntervalMinutes;
+                }
+                if (hasUpdateChannel)
+                {
+                    _settingsService.Settings.UpdateChannel = newSettings.UpdateChannel;
+                }
 
                 _logger.LogInformation($"Settings updated in memory: MonitorIntervalSeconds={_settingsService.Settings.MonitorIntervalSeconds}");
 
-                // 更新时间段（如果提供）
-                if (newSettings.AllowedTimeSlots.Count > 0)
+                // H5 sends complete collections. An explicitly sent empty list clears
+                // the PC list; an omitted property preserves legacy-client behavior.
+                if (hasAllowedTimeSlots &&
+                    (newSettings.AllowedTimeSlots.Count > 0 || suppliedTimeSlotsCount == 0))
                 {
                     _settingsService.Settings.AllowedTimeSlots.Clear();
                     foreach (var slot in newSettings.AllowedTimeSlots)
@@ -456,8 +579,8 @@ public class RemoteControlService : IDisposable
                     }
                 }
 
-                // 更新阻止的程序列表（如果提供）
-                if (newSettings.BlockedApps.Count > 0)
+                if (hasBlockedApps &&
+                    (newSettings.BlockedApps.Count > 0 || suppliedBlockedAppsCount == 0))
                 {
                     _settingsService.Settings.BlockedApps.Clear();
                     foreach (var app in newSettings.BlockedApps)
@@ -466,8 +589,8 @@ public class RemoteControlService : IDisposable
                     }
                 }
 
-                // 更新定时关机列表（如果提供）
-                if (newSettings.ScheduledShutdowns != null && newSettings.ScheduledShutdowns.Count >= 0)
+                if (hasScheduledShutdowns &&
+                    (newSettings.ScheduledShutdowns.Count > 0 || suppliedScheduledShutdownCount == 0))
                 {
                     _settingsService.Settings.ScheduledShutdowns.Clear();
                     foreach (var item in newSettings.ScheduledShutdowns)
@@ -493,6 +616,42 @@ public class RemoteControlService : IDisposable
         {
             _logger.LogError(ex, "Failed to update configuration");
         }
+    }
+
+    private void TriggerRemoteUpdateCheck()
+    {
+        if (_updateService == null)
+        {
+            _logger.LogWarning("UpdateService is not available for remote update check");
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var versionInfo = await _updateService.CheckForUpdateAsync();
+                _settingsService.Settings.LastUpdateCheck = DateTime.Now;
+
+                if (versionInfo != null &&
+                    versionInfo.Version != _settingsService.Settings.SkippedVersion)
+                {
+                    var downloadedPath = await _updateService.DownloadUpdateSilentAsync(versionInfo);
+                    if (!string.IsNullOrEmpty(downloadedPath))
+                    {
+                        _settingsService.Settings.HasPendingUpdate = true;
+                        _settingsService.Settings.DownloadedVersion = versionInfo.Version;
+                        _settingsService.Settings.UpdateFilePath = downloadedPath;
+                    }
+                }
+
+                _settingsService.SaveSettings();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Remote update check failed");
+            }
+        });
     }
 
     public void Dispose()

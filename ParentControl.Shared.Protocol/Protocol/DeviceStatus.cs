@@ -122,8 +122,11 @@ public class DeviceStatus
     public RemoteActionType ActionOnTimeLimit { get; set; }
     public int TimeLimitWarningSeconds { get; set; }
     public int TimeLimitActionDelaySeconds { get; set; }
+    public int IdleTimeoutSeconds { get; set; }
     public int TimeSlotsCount { get; set; }
     public int BlockedAppsCount { get; set; }
+    public List<TimeSlotInfo>? AllowedTimeSlots { get; set; }
+    public List<BlockedAppInfo>? BlockedApps { get; set; }
 
     // 应用使用统计
     public List<AppUsageInfo>? AppUsages { get; set; }
@@ -138,7 +141,13 @@ public class DeviceStatus
     // 定时关机信息
     public bool EnableScheduledShutdown { get; set; }
     public int ScheduledShutdownCount { get; set; }
+    public int ScheduledShutdownGraceSeconds { get; set; }
     public List<ScheduledShutdownInfo>? ScheduledShutdowns { get; set; }
+
+    // 自动更新设置
+    public bool AutoCheckUpdate { get; set; } = true;
+    public int UpdateCheckIntervalMinutes { get; set; } = 5;
+    public string UpdateChannel { get; set; } = "stable";
 }
 
 /// <summary>
@@ -183,6 +192,7 @@ public class BlockedAppInfo
     public string? ExecutablePath { get; set; }
     public bool IsEnabled { get; set; } = true;
     public bool EnableBlockTimeSlots { get; set; }
+    public List<TimeSlotInfo> BlockTimeSlots { get; set; } = new();
     public int BlockCount { get; set; }
 }
 
@@ -204,9 +214,11 @@ public class AppUsageInfo
 {
     public string AppName { get; set; } = string.Empty;
     public string ProcessName { get; set; } = string.Empty;
+    public string? ExecutablePath { get; set; }
     public int TotalSeconds { get; set; }
     public int ForegroundSeconds { get; set; }
     public int BackgroundSeconds { get; set; }
+    public int RunningSeconds { get; set; }
     public bool IsActive { get; set; }
 }
 

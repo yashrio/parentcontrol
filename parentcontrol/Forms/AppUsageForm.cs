@@ -155,7 +155,7 @@ namespace parentcontrol.Forms
             _appListView.Columns.Add("进程名", 100, HorizontalAlignment.Left);
             _appListView.Columns.Add("前台时长", 80, HorizontalAlignment.Center);
             _appListView.Columns.Add("后台时长", 80, HorizontalAlignment.Center);
-            _appListView.Columns.Add("总时长", 80, HorizontalAlignment.Center);
+            _appListView.Columns.Add("运行时长", 80, HorizontalAlignment.Center);
             _appListView.Columns.Add("状态", 60, HorizontalAlignment.Center);
             _appListView.Columns.Add("首次使用", 110, HorizontalAlignment.Center);
 
@@ -282,7 +282,7 @@ namespace parentcontrol.Forms
                 item.SubItems.Add(app.ProcessName);
                 item.SubItems.Add(app.FormattedForegroundUsage);
                 item.SubItems.Add(app.FormattedBackgroundUsage);
-                item.SubItems.Add(app.FormattedUsage);
+                item.SubItems.Add(app.FormattedRunningUsage);
                 item.SubItems.Add(app.IsActive && !_isHistoryMode ? "活跃" : "-");
                 item.SubItems.Add(app.FirstStartTime.ToString("MM-dd HH:mm"));
 
@@ -304,19 +304,16 @@ namespace parentcontrol.Forms
             int totalApps = sortedApps.Count;
             int activeApps = _isHistoryMode ? 0 : sortedApps.Count(a => a.IsActive);
             int totalSeconds = sortedApps.Sum(a => a.TotalSeconds);
-            int totalForegroundSeconds = sortedApps.Sum(a => a.ForegroundSeconds);
-            int totalBackgroundSeconds = sortedApps.Sum(a => a.BackgroundSeconds);
             var totalDuration = FormatDuration(totalSeconds);
-            var foregroundDuration = FormatDuration(totalForegroundSeconds);
-            var backgroundDuration = FormatDuration(totalBackgroundSeconds);
+            var deviceTotalDuration = FormatDuration(usage.TotalSeconds);
 
             if (_isHistoryMode)
             {
-                _lblSummary.Text = $"{_datePicker.Value:yyyy-MM-dd} 共使用 {totalApps} 个应用，总时长 {totalDuration} (前台{foregroundDuration}/后台{backgroundDuration})";
+                _lblSummary.Text = $"{_datePicker.Value:yyyy-MM-dd} 共使用 {totalApps} 个应用，应用前台合计 {totalDuration}（设备总活跃 {deviceTotalDuration}）";
             }
             else
             {
-                _lblSummary.Text = $"今日共 {totalApps} 个应用，当前活跃 {activeApps} 个，总时长 {totalDuration} (前台{foregroundDuration}/后台{backgroundDuration})";
+                _lblSummary.Text = $"今日共 {totalApps} 个应用，当前前台活跃 {activeApps} 个，应用前台合计 {totalDuration}（设备总活跃 {deviceTotalDuration}）";
             }
 
             if (!_isHistoryMode)

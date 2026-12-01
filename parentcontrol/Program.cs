@@ -59,25 +59,39 @@ internal static class Program
                 var currentExeDir = Path.GetDirectoryName(currentExePath) ?? string.Empty;
                 var currentExeName = Path.GetFileName(currentExePath);
                 backupPath = Path.Combine(currentExeDir, $"{currentExeName}.old");
+                var stagedPath = Path.Combine(currentExeDir, $"{currentExeName}.new");
+                var updateFileSize = new FileInfo(updateFilePath).Length;
 
-                // 如果已存在旧版本备份，尝试删除
+                // 清理上次更新可能留下的中间文件
                 if (File.Exists(backupPath))
                 {
                     try { File.Delete(backupPath); } catch { }
+                }
+                if (File.Exists(stagedPath))
+                {
+                    try { File.Delete(stagedPath); } catch { }
+                }
+
+                // 先在目标目录生成完整的新文件，避免复制中断留下半成品 exe。
+                File.Copy(updateFilePath, stagedPath, true);
+                var stagedFileInfo = new FileInfo(stagedPath);
+                if (!stagedFileInfo.Exists || stagedFileInfo.Length != updateFileSize)
+                {
+                    throw new IOException(
+                        $"Staged update size mismatch. Expected: {updateFileSize}, Actual: {stagedFileInfo.Length}");
                 }
 
                 // 1. 重命名当前运行的exe为 .old（这是Windows允许的）
                 File.Move(currentExePath, backupPath);
 
-                // 2. 复制新版本为正式文件名
-                File.Copy(updateFilePath, currentExePath, true);
-
-                // 验证新文件是否存在且大小正确
+                // 2. 只有已完成校验的新文件才能变成正式文件名
+                File.Move(stagedPath, currentExePath);
                 var newFileInfo = new FileInfo(currentExePath);
-                if (!newFileInfo.Exists || newFileInfo.Length == 0)
+                if (!newFileInfo.Exists || newFileInfo.Length != updateFileSize)
                 {
                     throw new IOException("New file verification failed");
                 }
+                stagedPath = null;
 
                 // 3. 清理标记文件和更新文件
                 try
@@ -310,7 +324,8 @@ internal static class Program
                         remoteControlSettings.Token,
                         settingsService,
                         monitorService,
-                        loggerFactory);
+                        loggerFactory,
+                        updateService);
 
                     // 在后台连接
                     _ = Task.Run(async () =>

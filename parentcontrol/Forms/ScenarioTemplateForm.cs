@@ -565,7 +565,7 @@ public class ScenarioTemplateForm : Form
 
         // Time limit
         _chkEnableDailyLimit.Checked = scenario.EnableDailyLimit;
-        _numMaxDailyMinutes.Value = scenario.MaxDailyMinutes;
+        _numMaxDailyMinutes.Value = SettingsNormalizer.ClampDailyMinutes(scenario.MaxDailyMinutes);
         _numMaxDailyMinutes.Enabled = scenario.EnableDailyLimit;
         _chkEnableTimeSlotLimit.Checked = scenario.EnableTimeSlotLimit;
         _timeSlotsListView.Enabled = scenario.EnableTimeSlotLimit;
@@ -585,8 +585,8 @@ public class ScenarioTemplateForm : Form
 
         // Action
         _cmbActionOnTimeLimit.SelectedIndex = scenario.ActionOnTimeLimit == TimeLimitAction.LockScreen ? 0 : 1;
-        _numWarningSeconds.Value = scenario.TimeLimitWarningSeconds;
-        _numActionDelaySeconds.Value = scenario.TimeLimitActionDelaySeconds;
+        _numWarningSeconds.Value = SettingsNormalizer.ClampWarningSeconds(scenario.TimeLimitWarningSeconds);
+        _numActionDelaySeconds.Value = SettingsNormalizer.ClampActionDelaySeconds(scenario.TimeLimitActionDelaySeconds);
 
         // Blocked apps
         _blockedAppsListView.Items.Clear();
@@ -894,10 +894,11 @@ public class ScenarioTemplateForm : Form
 
         if (form.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(txtProcess.Text))
         {
+            var processName = SettingsNormalizer.NormalizeProcessName(txtProcess.Text);
             var app = new BlockedAppInScenario
             {
-                Name = string.IsNullOrWhiteSpace(txtName.Text) ? txtProcess.Text : txtName.Text,
-                ProcessName = txtProcess.Text.Trim(),
+                Name = string.IsNullOrWhiteSpace(txtName.Text) ? processName : txtName.Text.Trim(),
+                ProcessName = processName,
                 IsEnabled = true
             };
             _currentScenario.BlockedApps.Add(app);

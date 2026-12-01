@@ -78,6 +78,11 @@ public class AppSettings
     /// </summary>
     public int TimeLimitActionDelaySeconds { get; set; } = 60;
 
+    /// <summary>
+    /// 用户输入空闲多久后停止计入使用时长（秒），0表示不启用空闲检测
+    /// </summary>
+    public int IdleTimeoutSeconds { get; set; } = 300;
+
     // 自动更新设置
     /// <summary>
     /// 是否自动检查更新
@@ -146,6 +151,11 @@ public class AppSettings
     /// 定时关机时间列表
     /// </summary>
     public List<ScheduledShutdownTime> ScheduledShutdowns { get; set; } = new();
+
+    /// <summary>
+    /// 定时关机宽限时间（秒），0表示立即关机
+    /// </summary>
+    public int ScheduledShutdownGraceSeconds { get; set; } = 60;
 }
 
 /// <summary>

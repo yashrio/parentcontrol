@@ -21,40 +21,9 @@ public class DeviceManager
     /// </summary>
     public void RegisterDevice(DeviceStatus status)
     {
-        _devices.AddOrUpdate(status.DeviceId, status, (key, existing) =>
-        {
-            existing.IsOnline = status.IsOnline;
-            existing.LastSeen = status.LastSeen;
-            existing.IsLocked = status.IsLocked;
-            existing.UsageSeconds = status.UsageSeconds;
-            existing.RemainingSeconds = status.RemainingSeconds;
-            existing.SessionStartTime = status.SessionStartTime;
-            existing.BlockCount = status.BlockCount;
-
-            // 更新配置摘要
-            existing.MaxDailyMinutes = status.MaxDailyMinutes;
-            existing.EnableDailyLimit = status.EnableDailyLimit;
-            existing.EnableTimeSlotLimit = status.EnableTimeSlotLimit;
-            existing.EnableAppBlocking = status.EnableAppBlocking;
-            existing.MonitorIntervalSeconds = status.MonitorIntervalSeconds;
-            existing.ActionOnTimeLimit = status.ActionOnTimeLimit;
-            existing.TimeLimitWarningSeconds = status.TimeLimitWarningSeconds;
-            existing.TimeLimitActionDelaySeconds = status.TimeLimitActionDelaySeconds;
-            existing.TimeSlotsCount = status.TimeSlotsCount;
-            existing.BlockedAppsCount = status.BlockedAppsCount;
-
-            // 更新应用使用统计
-            existing.AppUsages = status.AppUsages;
-
-            // 更新版本信息
-            existing.Version = status.Version;
-
-            // 更新场景模板信息
-            existing.ScenarioTemplates = status.ScenarioTemplates;
-            existing.ActiveScenarioId = status.ActiveScenarioId;
-
-            return existing;
-        });
+        // Each status message is a complete deserialized snapshot. Replacing the
+        // stored object avoids newly added protocol fields being dropped here.
+        _devices[status.DeviceId] = status;
 
         _logger.LogInformation($"Device registered/updated: {status.DeviceId}, Online: {status.IsOnline}, Locked: {status.IsLocked}");
     }

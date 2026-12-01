@@ -20,16 +20,23 @@ export const useAppStore = defineStore('app', () => {
     maxDailyMinutes: 120,
     enableDailyLimit: true,
     enableTimeSlotLimit: false,
-    enableAppBlocking: false,
+    enableAppBlocking: true,
     monitorIntervalSeconds: 5,
     actionOnTimeLimit: 0,
-    timeLimitWarningSeconds: 300,
+    timeLimitWarningSeconds: 60,
     timeLimitActionDelaySeconds: 60,
+    idleTimeoutSeconds: 300,
     timeSlotsCount: 0,
     blockedAppsCount: 0,
     allowedTimeSlots: [],
+    blockedApps: [],
     enableScheduledShutdown: false,
+    scheduledShutdownCount: 0,
     scheduledShutdowns: [],
+    scheduledShutdownGraceSeconds: 60,
+    autoCheckUpdate: true,
+    updateCheckIntervalMinutes: 5,
+    updateChannel: 'stable',
   })
 
   // 加载保存的配置
@@ -73,10 +80,18 @@ export const useAppStore = defineStore('app', () => {
         actionOnTimeLimit: status.actionOnTimeLimit,
         timeLimitWarningSeconds: status.timeLimitWarningSeconds,
         timeLimitActionDelaySeconds: status.timeLimitActionDelaySeconds,
+        idleTimeoutSeconds: status.idleTimeoutSeconds ?? 300,
         timeSlotsCount: status.timeSlotsCount,
         blockedAppsCount: status.blockedAppsCount,
+        allowedTimeSlots: status.allowedTimeSlots ?? [],
+        blockedApps: status.blockedApps ?? [],
         enableScheduledShutdown: status.enableScheduledShutdown,
+        scheduledShutdownCount: status.scheduledShutdownCount ?? (status.scheduledShutdowns?.length ?? 0),
         scheduledShutdowns: status.scheduledShutdowns || [],
+        scheduledShutdownGraceSeconds: status.scheduledShutdownGraceSeconds ?? 60,
+        autoCheckUpdate: status.autoCheckUpdate ?? appConfig.value.autoCheckUpdate,
+        updateCheckIntervalMinutes: status.updateCheckIntervalMinutes ?? appConfig.value.updateCheckIntervalMinutes,
+        updateChannel: status.updateChannel === 'beta' ? 'beta' : (status.updateChannel === 'stable' ? 'stable' : appConfig.value.updateChannel),
       }
       saveConfig()
     }
@@ -174,10 +189,18 @@ export const useAppStore = defineStore('app', () => {
         actionOnTimeLimit: selectedDevice.actionOnTimeLimit,
         timeLimitWarningSeconds: selectedDevice.timeLimitWarningSeconds,
         timeLimitActionDelaySeconds: selectedDevice.timeLimitActionDelaySeconds,
+        idleTimeoutSeconds: selectedDevice.idleTimeoutSeconds ?? 300,
         timeSlotsCount: selectedDevice.timeSlotsCount,
         blockedAppsCount: selectedDevice.blockedAppsCount,
+        allowedTimeSlots: selectedDevice.allowedTimeSlots ?? [],
+        blockedApps: selectedDevice.blockedApps ?? [],
         enableScheduledShutdown: selectedDevice.enableScheduledShutdown,
+        scheduledShutdownCount: selectedDevice.scheduledShutdownCount ?? (selectedDevice.scheduledShutdowns?.length ?? 0),
         scheduledShutdowns: selectedDevice.scheduledShutdowns || [],
+        scheduledShutdownGraceSeconds: selectedDevice.scheduledShutdownGraceSeconds ?? 60,
+        autoCheckUpdate: selectedDevice.autoCheckUpdate ?? appConfig.value.autoCheckUpdate,
+        updateCheckIntervalMinutes: selectedDevice.updateCheckIntervalMinutes ?? appConfig.value.updateCheckIntervalMinutes,
+        updateChannel: selectedDevice.updateChannel === 'beta' ? 'beta' : (selectedDevice.updateChannel === 'stable' ? 'stable' : appConfig.value.updateChannel),
       }
       saveConfig()
       console.log('Config form updated with device settings')

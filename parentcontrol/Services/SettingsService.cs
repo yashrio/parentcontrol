@@ -226,6 +226,7 @@ public class SettingsService : IDisposable
             {
                 var json = File.ReadAllText(UsagePath);
                 _usage = JsonSerializer.Deserialize<DailyUsageRecord>(json) ?? DailyUsageRecord.GetToday();
+                NormalizeUsage(_usage);
 
                 // 如果是新的日期，先备份旧数据，再重置记录
                 if (_usage.Date != DateOnly.FromDateTime(DateTime.Today))
@@ -243,6 +244,30 @@ public class SettingsService : IDisposable
         catch
         {
             _usage = DailyUsageRecord.GetToday();
+            NormalizeUsage(_usage);
+        }
+    }
+
+    private static void NormalizeUsage(DailyUsageRecord usage)
+    {
+        if (usage.Date == default)
+        {
+            usage.Date = DateOnly.FromDateTime(DateTime.Today);
+        }
+
+        foreach (var app in usage.AppUsages)
+        {
+            if (string.IsNullOrWhiteSpace(app.UsageKey))
+            {
+                app.UsageKey = UsageMath.GetUsageKey(app.ProcessName, app.ExecutablePath);
+            }
+
+            foreach (var session in app.Sessions.Where(session => session.EndTime is null))
+            {
+                session.EndTime = session.StartTime > app.LastActiveTime
+                    ? session.StartTime
+                    : app.LastActiveTime;
+            }
         }
     }
 
@@ -261,7 +286,9 @@ public class SettingsService : IDisposable
 
             var options = new JsonSerializerOptions { WriteIndented = true };
             var json = JsonSerializer.Serialize(_usage, options);
-            File.WriteAllText(UsagePath, json);
+            var temporaryPath = $"{UsagePath}.{Environment.ProcessId}.tmp";
+            File.WriteAllText(temporaryPath, json);
+            File.Move(temporaryPath, UsagePath, overwrite: true);
         }
         catch (Exception ex)
         {
@@ -274,7 +301,20 @@ public class SettingsService : IDisposable
     /// </summary>
     public void AddUsageSeconds(int seconds)
     {
-        _usage.TotalSeconds += seconds;
+        AddUsageMilliseconds(seconds * 1000L);
+    }
+
+    /// <summary>
+    /// 增加实际活跃使用时间（毫秒）
+    /// </summary>
+    public void AddUsageMilliseconds(long milliseconds)
+    {
+        if (milliseconds <= 0)
+        {
+            return;
+        }
+
+        _usage.TotalMilliseconds += milliseconds;
 
         // 使用生效的配置（考虑场景模板）
         var effectiveSettings = GetEffectiveSettings();
@@ -327,6 +367,24 @@ public class SettingsService : IDisposable
         }
         var remaining = effectiveSettings.MaxDailyMinutes - (_usage.TotalSeconds / 60);
         return Math.Max(0, remaining);
+    }
+
+    /// <summary>
+    /// 获取剩余使用时间（秒），按毫秒数据向上取整，避免提前显示为 0。
+    /// </summary>
+    public int GetRemainingSeconds()
+    {
+        var effectiveSettings = GetEffectiveSettings();
+        if (!effectiveSettings.EnableDailyLimit)
+        {
+            return -1;
+        }
+
+        var remainingMilliseconds =
+            effectiveSettings.MaxDailyMinutes * 60_000L - _usage.TotalMilliseconds;
+        return remainingMilliseconds <= 0
+            ? 0
+            : (int)Math.Ceiling(remainingMilliseconds / 1000.0);
     }
 
     /// <summary>
@@ -473,7 +531,12 @@ public class SettingsService : IDisposable
             if (File.Exists(historyPath))
             {
                 var json = File.ReadAllText(historyPath);
-                return JsonSerializer.Deserialize<DailyUsageRecord>(json);
+                var history = JsonSerializer.Deserialize<DailyUsageRecord>(json);
+                if (history is not null)
+                {
+                    NormalizeUsage(history);
+                }
+                return history;
             }
 
             return null;

@@ -1,58 +1,76 @@
 @echo off
-setlocal
+setlocal EnableExtensions
 
-:: Check admin rights
 net session >nul 2>&1
-if %errorlevel% neq 0 (
-    echo ERROR: Administrator privileges required
-    echo Please right-click and select "Run as administrator"
+if errorlevel 1 (
+    echo ERROR: Administrator privileges are required.
     pause
     exit /b 1
 )
 
-:: Get current directory
+set "SERVICE_NAME=SysMonitorPct"
 set "CURRENT_DIR=%~dp0"
 set "EXE_PATH=%CURRENT_DIR%SysMonitorPct.exe"
-set "TARGET_DIR=%CURRENT_DIR%parentcontrol"
-set "TARGET_EXE=%TARGET_DIR%\parentcontrol.exe"
+set "TARGET_EXE=%CURRENT_DIR%parentcontrol\parentcontrol.exe"
 
-:: Check if SysMonitorPct.exe exists
 if not exist "%EXE_PATH%" (
-    echo ERROR: SysMonitorPct.exe not found
-    echo Please build the project first: dotnet publish
+    echo ERROR: SysMonitorPct.exe not found: %EXE_PATH%
     pause
     exit /b 1
 )
 
-:: Check if parentcontrol.exe exists
 if not exist "%TARGET_EXE%" (
-    echo WARNING: parentcontrol.exe not found in parentcontrol folder
-    echo Please copy parentcontrol.exe to: %TARGET_DIR%
-    echo.
-    set /p continue="Continue installation anyway? (y/n): "
-    if /i not "%continue%"=="y" exit /b 1
+    echo ERROR: parentcontrol.exe not found: %TARGET_EXE%
+    pause
+    exit /b 1
 )
 
-:: Add to registry startup (Local Machine - all users)
-echo Adding to startup registry...
-reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v "SysMonitorPct" /t REG_SZ /d "\"%EXE_PATH%\"" /f >nul
+echo Removing legacy HKLM Run startup entry...
+reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" /v "%SERVICE_NAME%" /f >nul 2>&1
 
-if %errorlevel% neq 0 (
-    echo Failed to add registry entry
+sc.exe query "%SERVICE_NAME%" >nul 2>&1
+if not errorlevel 1 (
+    echo Removing existing SysMonitorPct service...
+    sc.exe stop "%SERVICE_NAME%" >nul 2>&1
+    ping -n 3 127.0.0.1 >nul
+    taskkill /f /im "SysMonitorPct.exe" >nul 2>&1
+    taskkill /f /im "parentcontrol.exe" >nul 2>&1
+    ping -n 3 127.0.0.1 >nul
+    sc.exe delete "%SERVICE_NAME%" >nul 2>&1
+    ping -n 3 127.0.0.1 >nul
+)
+
+echo Creating Windows Service...
+sc.exe create "%SERVICE_NAME%" ^
+    binPath= "\"%EXE_PATH%\" --service" ^
+    start= auto ^
+    obj= LocalSystem ^
+    DisplayName= "ParentControl Guard Service"
+if errorlevel 1 (
+    echo ERROR: Failed to create the service.
+    pause
+    exit /b 1
+)
+
+sc.exe description "%SERVICE_NAME%" "Monitors ParentControl and restores the interactive-session agent and client."
+sc.exe failure "%SERVICE_NAME%" reset= 86400 actions= restart/5000/restart/5000/restart/30000
+sc.exe failureflag "%SERVICE_NAME%" 1
+
+echo Starting service...
+sc.exe start "%SERVICE_NAME%"
+if errorlevel 1 (
+    echo ERROR: Failed to start the service.
     pause
     exit /b 1
 )
 
 echo.
 echo ====================================
-echo   Installation completed!
+echo   Installation completed.
 echo.
-echo   SysMonitorPct has been added to
-echo   Windows startup for all users.
-echo.
-echo   Location: %CURRENT_DIR%
-echo.
-echo   To start now, run SysMonitorPct.exe
+echo   Service: %SERVICE_NAME%
+echo   Binary:  %EXE_PATH%
+echo   Mode:    --service
 echo ====================================
 echo.
 pause

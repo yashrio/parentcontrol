@@ -36,6 +36,7 @@ public class SettingsForm : Form
     private ComboBox cmbActionOnLimit = null!;
     private NumericUpDown numWarningSeconds = null!;
     private NumericUpDown numActionDelaySeconds = null!;
+    private NumericUpDown numIdleTimeoutSeconds = null!;
 
     // 定时关机控件
     private CheckBox chkEnableScheduledShutdown = null!;
@@ -44,6 +45,7 @@ public class SettingsForm : Form
     private ListBox lstScheduledShutdowns = null!;
     private Button btnAddShutdown = null!;
     private Button btnRemoveShutdown = null!;
+    private NumericUpDown numScheduledShutdownGraceSeconds = null!;
 
     // 时间段控件
     private CheckedListBox lstDays = null!;
@@ -240,8 +242,8 @@ public class SettingsForm : Form
         {
             Location = new Point(310, 178),
             Size = new Size(60, 25),
-            Minimum = 10,
-            Maximum = 300,
+            Minimum = SettingsNormalizer.MinWarningSeconds,
+            Maximum = SettingsNormalizer.MaxWarningSeconds,
             Value = 60
         };
 
@@ -264,8 +266,8 @@ public class SettingsForm : Form
         {
             Location = new Point(120, 213),
             Size = new Size(60, 25),
-            Minimum = 0,
-            Maximum = 300,
+            Minimum = SettingsNormalizer.MinActionDelaySeconds,
+            Maximum = SettingsNormalizer.MaxActionDelaySeconds,
             Value = 60
         };
 
@@ -277,17 +279,42 @@ public class SettingsForm : Form
             AutoSize = true
         };
 
+        var lblIdleTimeout = new Label
+        {
+            Text = "空闲不计入：",
+            Location = new Point(20, 250),
+            Size = new Size(90, 20),
+            AutoSize = true
+        };
+
+        numIdleTimeoutSeconds = new NumericUpDown
+        {
+            Location = new Point(120, 248),
+            Size = new Size(60, 25),
+            Minimum = 0,
+            Maximum = 3600,
+            Value = 300
+        };
+
+        var lblIdleTimeoutHint = new Label
+        {
+            Text = "秒（0表示不启用）",
+            Location = new Point(180, 250),
+            Size = new Size(130, 20),
+            AutoSize = true
+        };
+
         var lblPassword = new Label
         {
             Text = "修改密码：",
-            Location = new Point(20, 250),
+            Location = new Point(20, 285),
             Size = new Size(90, 20),
             AutoSize = true
         };
 
         txtNewPassword = new TextBox
         {
-            Location = new Point(110, 248),
+            Location = new Point(110, 283),
             Size = new Size(150, 25),
             PasswordChar = '●',
             UseSystemPasswordChar = true
@@ -296,14 +323,14 @@ public class SettingsForm : Form
         var lblConfirm = new Label
         {
             Text = "确认密码：",
-            Location = new Point(20, 285),
+            Location = new Point(20, 320),
             Size = new Size(90, 20),
             AutoSize = true
         };
 
         txtConfirmPassword = new TextBox
         {
-            Location = new Point(110, 283),
+            Location = new Point(110, 318),
             Size = new Size(150, 25),
             PasswordChar = '●',
             UseSystemPasswordChar = true
@@ -312,14 +339,14 @@ public class SettingsForm : Form
         btnChangePassword = new Button
         {
             Text = "修改密码",
-            Location = new Point(270, 281),
+            Location = new Point(270, 316),
             Size = new Size(85, 28)
         };
 
         var lblCurrentStatus = new Label
         {
             Text = "当前状态：",
-            Location = new Point(20, 330),
+            Location = new Point(20, 360),
             Size = new Size(90, 20),
             AutoSize = true
         };
@@ -327,7 +354,7 @@ public class SettingsForm : Form
         lblStatus = new Label
         {
             Text = "",
-            Location = new Point(110, 330),
+            Location = new Point(110, 360),
             Size = new Size(420, 20),
             ForeColor = Color.Green
         };
@@ -335,7 +362,7 @@ public class SettingsForm : Form
         var lblRemainingText = new Label
         {
             Text = "剩余时间：",
-            Location = new Point(20, 360),
+            Location = new Point(20, 390),
             Size = new Size(90, 20),
             AutoSize = true
         };
@@ -343,21 +370,21 @@ public class SettingsForm : Form
         lblRemaining = new Label
         {
             Text = "",
-            Location = new Point(110, 360),
+            Location = new Point(110, 390),
             Size = new Size(200, 20)
         };
 
         var btnScenarioTemplates = new Button
         {
             Text = "场景模板管理...",
-            Location = new Point(20, 395),
+            Location = new Point(20, 425),
             Size = new Size(120, 30)
         };
 
         var lblCurrentScenario = new Label
         {
             Text = "",
-            Location = new Point(150, 400),
+            Location = new Point(150, 430),
             Size = new Size(300, 20),
             ForeColor = Color.Blue,
             Name = "lblCurrentScenario"
@@ -370,6 +397,7 @@ public class SettingsForm : Form
             chkEnableTimeSlotLimit, chkEnableAppBlocking,
             lblAction, cmbActionOnLimit, lblWarning, numWarningSeconds, lblWarningSeconds,
             lblActionDelay, numActionDelaySeconds, lblActionDelayHint,
+            lblIdleTimeout, numIdleTimeoutSeconds, lblIdleTimeoutHint,
             lblPassword, txtNewPassword, lblConfirm, txtConfirmPassword, btnChangePassword,
             lblCurrentStatus, lblStatus, lblRemainingText, lblRemaining,
             btnScenarioTemplates, lblCurrentScenario
@@ -433,6 +461,31 @@ public class SettingsForm : Form
             Size = new Size(60, 28)
         };
 
+        var lblShutdownGrace = new Label
+        {
+            Text = "开机宽限：",
+            Location = new Point(260, 52),
+            Size = new Size(70, 20),
+            AutoSize = true
+        };
+
+        numScheduledShutdownGraceSeconds = new NumericUpDown
+        {
+            Location = new Point(335, 48),
+            Size = new Size(60, 25),
+            Minimum = 0,
+            Maximum = 300,
+            Value = 60
+        };
+
+        var lblShutdownGraceHint = new Label
+        {
+            Text = "秒",
+            Location = new Point(400, 52),
+            Size = new Size(80, 20),
+            AutoSize = true
+        };
+
         var lblShutdownList = new Label
         {
             Text = "已配置关机时间：",
@@ -460,6 +513,7 @@ public class SettingsForm : Form
             lblShutdownTime, dtpShutdownTime,
             lblShutdownDays, lstShutdownDays,
             btnAddShutdown,
+            lblShutdownGrace, numScheduledShutdownGraceSeconds, lblShutdownGraceHint,
             lblShutdownList, lstScheduledShutdowns, btnRemoveShutdown
         });
     }
@@ -805,16 +859,17 @@ public class SettingsForm : Form
     {
         var settings = _settingsService.Settings;
 
-        numMaxMinutes.Value = settings.MaxDailyMinutes;
+        numMaxMinutes.Value = SettingsNormalizer.ClampDailyMinutes(settings.MaxDailyMinutes);
         chkEnableDailyLimit.Checked = settings.EnableDailyLimit;
         chkEnableTimeSlotLimit.Checked = settings.EnableTimeSlotLimit;
         chkEnableAppBlocking.Checked = settings.EnableAppBlocking;
-        numMonitorInterval.Value = settings.MonitorIntervalSeconds;
+        numMonitorInterval.Value = SettingsNormalizer.ClampMonitorIntervalSeconds(settings.MonitorIntervalSeconds);
         
         // 加载超时动作设置
         cmbActionOnLimit.SelectedIndex = settings.ActionOnTimeLimit == TimeLimitAction.LockScreen ? 0 : 1;
-        numWarningSeconds.Value = settings.TimeLimitWarningSeconds;
-        numActionDelaySeconds.Value = settings.TimeLimitActionDelaySeconds;
+        numWarningSeconds.Value = SettingsNormalizer.ClampWarningSeconds(settings.TimeLimitWarningSeconds);
+        numActionDelaySeconds.Value = SettingsNormalizer.ClampActionDelaySeconds(settings.TimeLimitActionDelaySeconds);
+        numIdleTimeoutSeconds.Value = SettingsNormalizer.ClampIdleTimeoutSeconds(settings.IdleTimeoutSeconds);
 
         // 加载时间段
         lstTimeSlots.Items.Clear();
@@ -832,11 +887,12 @@ public class SettingsForm : Form
 
         // 加载更新设置
         chkAutoCheckUpdate.Checked = settings.AutoCheckUpdate;
-        numUpdateInterval.Value = settings.UpdateCheckIntervalMinutes;
+        numUpdateInterval.Value = SettingsNormalizer.ClampUpdateIntervalMinutes(settings.UpdateCheckIntervalMinutes);
         cmbUpdateChannel.SelectedIndex = settings.UpdateChannel == "beta" ? 1 : 0;
 
         // 加载定时关机
         chkEnableScheduledShutdown.Checked = settings.EnableScheduledShutdown;
+        numScheduledShutdownGraceSeconds.Value = SettingsNormalizer.ClampShutdownGraceSeconds(settings.ScheduledShutdownGraceSeconds);
         lstScheduledShutdowns.Items.Clear();
         foreach (var item in settings.ScheduledShutdowns)
         {
@@ -1019,11 +1075,12 @@ public class SettingsForm : Form
             return;
         }
 
+        var processName = SettingsNormalizer.NormalizeProcessName(txtProcessName.Text);
         var app = new BlockedApp
         {
-            Name = txtAppName.Text.Trim(),
-            ProcessName = txtProcessName.Text.Trim().Replace(".exe", ""),
-            ExecutablePath = txtExePath.Text.Trim(),
+            Name = string.IsNullOrWhiteSpace(txtAppName.Text) ? processName : txtAppName.Text.Trim(),
+            ProcessName = processName,
+            ExecutablePath = string.IsNullOrWhiteSpace(txtExePath.Text) ? null : txtExePath.Text.Trim(),
             IsEnabled = true
         };
 
@@ -1159,7 +1216,9 @@ public class SettingsForm : Form
             : TimeLimitAction.Shutdown;
         _settingsService.Settings.TimeLimitWarningSeconds = (int)numWarningSeconds.Value;
         _settingsService.Settings.TimeLimitActionDelaySeconds = (int)numActionDelaySeconds.Value;
+        _settingsService.Settings.IdleTimeoutSeconds = (int)numIdleTimeoutSeconds.Value;
         _settingsService.Settings.EnableScheduledShutdown = chkEnableScheduledShutdown.Checked;
+        _settingsService.Settings.ScheduledShutdownGraceSeconds = (int)numScheduledShutdownGraceSeconds.Value;
         _settingsService.Settings.AutoCheckUpdate = chkAutoCheckUpdate.Checked;
         _settingsService.Settings.UpdateCheckIntervalMinutes = (int)numUpdateInterval.Value;
         _settingsService.Settings.UpdateChannel = cmbUpdateChannel.SelectedIndex == 1 ? "beta" : "stable";

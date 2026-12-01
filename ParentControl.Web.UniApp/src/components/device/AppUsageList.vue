@@ -16,10 +16,25 @@ const historyData = ref<AppUsageItem[] | null>(null)
 // 是否是查看历史模式
 const isHistoryMode = computed(() => selectedDate.value !== getTodayString())
 
-// 获取今天的日期字符串 (yyyy-MM-dd)
+// 获取今天的本地日期字符串 (yyyy-MM-dd)
 function getTodayString(): string {
   const today = new Date()
-  return today.toISOString().split('T')[0]
+  const year = today.getFullYear()
+  const month = String(today.getMonth() + 1).padStart(2, '0')
+  const day = String(today.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function getForegroundSeconds(app: any): number {
+  return app.foregroundSeconds ?? app.ForegroundSeconds ?? app.totalSeconds ?? app.TotalSeconds ?? 0
+}
+
+function getBackgroundSeconds(app: any): number {
+  return app.backgroundSeconds ?? app.BackgroundSeconds ?? 0
+}
+
+function isAppActive(app: any): boolean {
+  return Boolean(app.isActive ?? app.IsActive)
 }
 
 // 应用使用数据（今天用实时数据，历史用查询数据）
@@ -31,25 +46,15 @@ const appUsages = computed(() => {
 })
 
 const sortedAppUsages = computed(() =>
-  [...appUsages.value].sort((a, b) => (b.foregroundSeconds ?? b.ForegroundSeconds ?? 0) - (a.foregroundSeconds ?? a.ForegroundSeconds ?? 0)),
+  [...appUsages.value].sort((a, b) => getForegroundSeconds(b) - getForegroundSeconds(a)),
 )
 
 const hasActiveApps = computed(() =>
-  appUsages.value.some(app => app.isActive ?? app.IsActive),
+  appUsages.value.some(app => isAppActive(app)),
 )
 
-const totalDuration = computed(() => {
-  const totalSeconds = appUsages.value.reduce((sum, app) => sum + (app.totalSeconds ?? app.TotalSeconds ?? 0), 0)
-  return formatDuration(totalSeconds)
-})
-
 const totalForegroundDuration = computed(() => {
-  const seconds = appUsages.value.reduce((sum, app) => sum + (app.foregroundSeconds ?? app.ForegroundSeconds ?? 0), 0)
-  return formatDuration(seconds)
-})
-
-const totalBackgroundDuration = computed(() => {
-  const seconds = appUsages.value.reduce((sum, app) => sum + (app.backgroundSeconds ?? app.BackgroundSeconds ?? 0), 0)
+  const seconds = appUsages.value.reduce((sum, app) => sum + getForegroundSeconds(app), 0)
   return formatDuration(seconds)
 })
 
@@ -100,21 +105,19 @@ function queryHistoryData(date: string) {
 }
 
 // 处理查询历史响应
-function handleQueryHistoryResponse(response: QueryHistoryResponse) {
-  console.log('Received QueryHistoryResponse:', response)
-  console.log('Response Success:', response.Success)
-  console.log('Response UsageData:', response.UsageData)
+function handleQueryHistoryResponse(response: QueryHistoryResponse | any) {
   loading.value = false
 
-  if (response.Success && response.UsageData) {
-    console.log('Setting history data, AppUsages:', response.UsageData.AppUsages)
-    historyData.value = response.UsageData.AppUsages || []
-    console.log('historyData.value set to:', historyData.value)
+  const success = response.Success ?? response.success
+  const usageData = response.UsageData ?? response.usageData
+  const errorMessage = response.ErrorMessage ?? response.errorMessage
+
+  if (success && usageData) {
+    historyData.value = usageData.AppUsages ?? usageData.appUsages ?? []
   }
   else {
-    console.log('No data in response, ErrorMessage:', response.ErrorMessage)
     historyData.value = []
-    uni.showToast({ title: response.ErrorMessage || '暂无数据', icon: 'none' })
+    uni.showToast({ title: errorMessage || '暂无数据', icon: 'none' })
   }
 }
 
@@ -209,11 +212,11 @@ onUnmounted(() => {
     <view v-else class="space-y-3">
       <view
         v-for="(app, index) in sortedAppUsages"
-        :key="app.processName || app.ProcessName"
+        :key="`${app.processName || app.ProcessName}-${index}`"
         class="flex items-center justify-between rounded-xl p-3 transition-all"
         :class="{
-          'bg-green-50 ring-1 ring-green-200': (app.isActive ?? app.IsActive) && !isHistoryMode,
-          'bg-gray-50': !(app.isActive ?? app.IsActive) || isHistoryMode,
+          'bg-green-50 ring-1 ring-green-200': isAppActive(app) && !isHistoryMode,
+          'bg-gray-50': !isAppActive(app) || isHistoryMode,
         }"
       >
         <view class="flex items-center space-x-3">
@@ -241,16 +244,15 @@ onUnmounted(() => {
         <!-- Duration and status -->
         <view class="text-right">
           <text class="block font-semibold text-indigo-700">
-            {{ formatDuration(app.foregroundSeconds ?? app.ForegroundSeconds ?? 0) }}
+            {{ formatDuration(getForegroundSeconds(app)) }}
           </text>
-          <text class="mt-1 block text-xs text-gray-400">
-            总{{ formatDuration(app.totalSeconds ?? app.TotalSeconds) }} 后{{ formatDuration(app.backgroundSeconds ?? app.BackgroundSeconds ?? 0) }}
+          <text v-if="getBackgroundSeconds(app) > 0" class="mt-1 block text-xs text-gray-400">
+            后台 {{ formatDuration(getBackgroundSeconds(app)) }}
           </text>
           <view
-            v-if="(app.isActive ?? app.IsActive) && !isHistoryMode" class="
+            v-if="isAppActive(app) && !isHistoryMode" class="
               mt-1 flex items-center justify-end space-x-1
             "
-          >
           >
             <view class="h-1.5 w-1.5 animate-pulse rounded-full bg-green-500" />
             <text class="text-xs text-green-600">
@@ -274,7 +276,7 @@ onUnmounted(() => {
     <view v-if="appUsages.length > 0" class="mt-4 border-t border-gray-100 pt-4">
       <view class="flex justify-between text-xs text-gray-500">
         <text>共 {{ appUsages.length }} 个应用</text>
-        <text>前台 {{ totalForegroundDuration }} / 后台 {{ totalBackgroundDuration }}</text>
+        <text>前台合计 {{ totalForegroundDuration }}</text>
       </view>
     </view>
   </view>

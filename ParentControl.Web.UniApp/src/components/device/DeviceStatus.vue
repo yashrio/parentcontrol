@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useDeviceControl } from '@/composables/useDeviceControl'
 import { useSelectedDevice } from '@/composables/useSelectedDevice'
 import { useScenarioManager } from '@/composables/useScenarioManager'
 
@@ -8,7 +9,7 @@ const {
   connectionStatusColor,
   connectionStatusIcon,
   refreshStatus,
-} = useSelectedDevice()
+} = useDeviceControl()
 
 const {
   selectedDevice,

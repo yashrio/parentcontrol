@@ -21,6 +21,11 @@ public class AppUsageItem
     public string? ExecutablePath { get; set; }
 
     /// <summary>
+    /// 稳定统计键。优先使用可执行文件路径，旧数据退回进程名。
+    /// </summary>
+    public string UsageKey { get; set; } = string.Empty;
+
+    /// <summary>
     /// 首次启动时间
     /// </summary>
     public DateTime FirstStartTime { get; set; }
@@ -31,19 +36,42 @@ public class AppUsageItem
     public DateTime LastActiveTime { get; set; }
 
     /// <summary>
-    /// 前台使用时长（秒）- 应用处于活动窗口的时间
+    /// 前台使用时长（秒）- 应用处于活动窗口且用户未空闲的时间
     /// </summary>
-    public int ForegroundSeconds { get; set; }
+    public int ForegroundSeconds
+    {
+        get => (int)Math.Round(ForegroundMilliseconds / 1000.0, MidpointRounding.AwayFromZero);
+        set => ForegroundMilliseconds = value * 1000L;
+    }
+
+    /// <summary>
+    /// 前台使用时长（毫秒），精度高于兼容用的秒字段。
+    /// </summary>
+    public long ForegroundMilliseconds { get; set; }
 
     /// <summary>
     /// 后台使用时长（秒）- 进程运行但不在前台的时间
     /// </summary>
-    public int BackgroundSeconds { get; set; }
+    public int BackgroundSeconds
+    {
+        get => (int)Math.Round(BackgroundMilliseconds / 1000.0, MidpointRounding.AwayFromZero);
+        set => BackgroundMilliseconds = value * 1000L;
+    }
 
     /// <summary>
-    /// 累计使用时长（秒）- 前台+后台
+    /// 后台运行时长（毫秒）。这是诊断数据，不计入应用使用时长。
     /// </summary>
-    public int TotalSeconds => ForegroundSeconds + BackgroundSeconds;
+    public long BackgroundMilliseconds { get; set; }
+
+    /// <summary>
+    /// 应用使用时长（秒），等同于前台活跃时长。
+    /// </summary>
+    public int TotalSeconds => ForegroundSeconds;
+
+    /// <summary>
+    /// 进程运行时长（秒），包含前台活跃和后台运行，仅用于诊断。
+    /// </summary>
+    public int RunningSeconds => ForegroundSeconds + BackgroundSeconds;
 
     /// <summary>
     /// 使用时间段列表
@@ -70,6 +98,11 @@ public class AppUsageItem
     /// </summary>
     public string FormattedBackgroundUsage => FormatDuration(BackgroundSeconds);
 
+    /// <summary>
+    /// 格式化显示进程运行时长（诊断用）
+    /// </summary>
+    public string FormattedRunningUsage => FormatDuration(RunningSeconds);
+
     private static string FormatDuration(int seconds)
     {
         var hours = seconds / 3600;
@@ -78,6 +111,6 @@ public class AppUsageItem
         {
             return $"{hours}小时{minutes}分";
         }
-        return $"{minutes}分钟";
+            return seconds < 60 ? $"{seconds}秒" : $"{minutes}分钟";
     }
 }
