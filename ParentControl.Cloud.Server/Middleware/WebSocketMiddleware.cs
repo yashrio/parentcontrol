@@ -192,6 +192,12 @@ public class WebSocketMiddleware
                     if (responseMessage != null)
                     {
                         _logger.LogInformation($"Response from {deviceId}: {responseMessage.Message}");
+
+                        // 结果回给发出指令的请求方。旧版客户端把结果回给目标设备自己，这种情况不回发。
+                        if (!string.Equals(responseMessage.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            await ForwardResponseToRequester(responseMessage, deviceId, connectionManager);
+                        }
                     }
                     break;
 
@@ -200,7 +206,8 @@ public class WebSocketMiddleware
                     var commandMessage = JsonSerializer.Deserialize<CommandMessage>(messageJson, _jsonOptions);
                     if (commandMessage != null)
                     {
-                        await ForwardCommandToDevice(commandMessage, connectionManager, deviceManager);
+                        await ForwardCommandToDevice(
+                            commandMessage, deviceId, webSocket, connectionManager, deviceManager);
                     }
                     break;
 
@@ -278,6 +285,8 @@ public class WebSocketMiddleware
     /// </summary>
     private async Task ForwardCommandToDevice(
         CommandMessage command,
+        string senderDeviceId,
+        WebSocket senderSocket,
         ConnectionManager connectionManager,
         DeviceManager deviceManager)
     {
@@ -290,12 +299,14 @@ public class WebSocketMiddleware
         if (targetSocket == null)
         {
             _logger.LogWarning($"Target device not connected: {targetDeviceId}");
+            await ReplyCommandUndeliverable(command, senderDeviceId, senderSocket);
             return;
         }
 
         if (targetSocket.State != WebSocketState.Open)
         {
             _logger.LogWarning($"Target device socket not open: {targetDeviceId}, state: {targetSocket.State}");
+            await ReplyCommandUndeliverable(command, senderDeviceId, senderSocket);
             return;
         }
 
@@ -315,6 +326,105 @@ public class WebSocketMiddleware
         catch (Exception ex)
         {
             _logger.LogError(ex, $"Failed to forward command to {targetDeviceId}");
+            await ReplyCommandUndeliverable(command, senderDeviceId, senderSocket);
+        }
+    }
+
+    /// <summary>
+    /// 指令送不到目标设备时，把失败结果回给发出指令的一方，而不是只写日志。
+    /// </summary>
+    private async Task ReplyCommandUndeliverable(
+        CommandMessage command,
+        string senderDeviceId,
+        WebSocket senderSocket)
+    {
+        try
+        {
+            if (senderSocket.State != WebSocketState.Open)
+            {
+                return;
+            }
+
+            var response = new ResponseMessage
+            {
+                Type = MessageType.Response,
+                DeviceId = senderDeviceId,
+                Success = false,
+                Message = "设备不在线或未连接，指令没有送达",
+                RequestId = ReadRequestId(command.Data)
+            };
+            var messageBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(response, _jsonOptions));
+
+            await senderSocket.SendAsync(
+                new ArraySegment<byte>(messageBytes),
+                WebSocketMessageType.Text,
+                true,
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, $"Failed to report undeliverable command from {senderDeviceId}");
+        }
+    }
+
+    private static string? ReadRequestId(object? data)
+    {
+        if (data is not JsonElement element || element.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        foreach (var name in new[] { "requestId", "RequestId" })
+        {
+            if (element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String)
+            {
+                return property.GetString();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 把设备返回的指令结果转发给请求方
+    /// </summary>
+    private async Task ForwardResponseToRequester(
+        ResponseMessage response,
+        string senderDeviceId,
+        ConnectionManager connectionManager)
+    {
+        var targetDeviceId = response.DeviceId;
+        _logger.LogInformation($"Response from {senderDeviceId}, forwarding to: {targetDeviceId}");
+
+        var targetSocket = connectionManager.GetDeviceConnection(targetDeviceId);
+        if (targetSocket == null)
+        {
+            _logger.LogWarning($"Requesting device not connected: {targetDeviceId}");
+            return;
+        }
+
+        if (targetSocket.State != WebSocketState.Open)
+        {
+            _logger.LogWarning($"Requesting device socket not open: {targetDeviceId}, state: {targetSocket.State}");
+            return;
+        }
+
+        try
+        {
+            var messageJson = JsonSerializer.Serialize(response, _jsonOptions);
+            var messageBytes = Encoding.UTF8.GetBytes(messageJson);
+
+            await targetSocket.SendAsync(
+                new ArraySegment<byte>(messageBytes),
+                WebSocketMessageType.Text,
+                true,
+                CancellationToken.None);
+
+            _logger.LogInformation($"Response forwarded successfully to {targetDeviceId}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, $"Failed to forward response to {targetDeviceId}");
         }
     }
 

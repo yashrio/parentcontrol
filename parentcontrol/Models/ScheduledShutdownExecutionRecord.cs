@@ -42,9 +42,10 @@ public class ScheduledShutdownExecutionRecord
     public DateTime DeadlineUtc { get; set; }
 
     /// <summary>
-    /// 实际执行时间（UTC）
+    /// 本条记录所属的 Windows 登录会话标识。同一次登录内启动的客户端取值相同；
+    /// 电脑关机后重新开机或重新登录时会变化。
     /// </summary>
-    public DateTime? ExecutedAtUtc { get; set; }
+    public long LogonSessionId { get; set; }
 
     /// <summary>
     /// 家长取消时间（UTC）。取消当天该时间点不再执行。

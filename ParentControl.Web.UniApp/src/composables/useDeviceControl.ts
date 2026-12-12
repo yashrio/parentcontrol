@@ -1,4 +1,4 @@
-import type { AppConfig } from '@/types'
+import type { AppConfig, CommandResult } from '@/types'
 import { computed } from 'vue'
 import { useDeviceStatusRefresh } from '@/composables/useDeviceStatusRefresh'
 import { useWebSocket } from '@/services/websocket'
@@ -64,6 +64,69 @@ export function useDeviceControl() {
     }
   })
 
+  // 检查连接和设备选择。不满足时已经提示过用户，返回 null。
+  const ensureTargetDevice = (): string | null => {
+    if (!ws.isConnected.value) {
+      uni.showToast({
+        title: '未连接到服务器',
+        icon: 'none',
+      })
+      return null
+    }
+
+    const targetDeviceId = appStore.selectedDeviceId
+    if (!targetDeviceId) {
+      uni.showToast({
+        title: '未选择设备',
+        icon: 'none',
+      })
+      return null
+    }
+
+    return targetDeviceId
+  }
+
+  const confirmAction = (content: string, confirmColor?: string): Promise<boolean> =>
+    new Promise(resolve => uni.showModal({
+      title: '确认操作',
+      content,
+      confirmColor,
+      success: res => resolve(res.confirm),
+      fail: () => resolve(false),
+    }))
+
+  // 发送指令并等待电脑回传的真实结果，再按结果提示。
+  const sendAndReport = async (
+    targetDeviceId: string,
+    action: RemoteActionType,
+    data: Record<string, any> | null,
+    successTitle: string,
+    timeoutMs?: number,
+  ): Promise<CommandResult> => {
+    const result = await ws.sendCommandWithResult(targetDeviceId, action, data, timeoutMs)
+    if (result.message) {
+      uni.showToast({
+        title: result.success ? successTitle : result.message,
+        icon: result.success ? 'success' : 'none',
+        duration: result.success ? 2000 : 3500,
+      })
+    }
+    return result
+  }
+
+  const sendAndWait = async (
+    action: RemoteActionType,
+    data: Record<string, any> | null,
+    successTitle: string,
+  ): Promise<CommandResult> => {
+    const targetDeviceId = ensureTargetDevice()
+    if (!targetDeviceId) {
+      return { success: false, message: '', requestId: '', timedOut: false }
+    }
+
+    return sendAndReport(targetDeviceId, action, data, successTitle)
+  }
+
   // 刷新状态
   const refreshStatus = async () => {
     if (!ws.isConnected.value) {
@@ -106,91 +169,40 @@ export function useDeviceControl() {
   }
 
   // 锁屏
-  const lockScreen = () => {
-    const targetDeviceId = appStore.selectedDeviceId
-    console.log('lockScreen called, targetDeviceId:', targetDeviceId)
-
-    if (!ws.isConnected.value) {
-      uni.showToast({
-        title: '未连接到服务器',
-        icon: 'none',
-      })
-      return false
-    }
-
+  const lockScreen = async () => {
+    const targetDeviceId = ensureTargetDevice()
     if (!targetDeviceId) {
-      uni.showToast({
-        title: '未选择设备',
-        icon: 'none',
-      })
-      return false
+      return
     }
 
-    uni.showModal({
-      title: '确认操作',
-      content: '确定要立即锁屏吗？',
-      success: (res) => {
-        if (res.confirm) {
-          ws.sendLockScreen(targetDeviceId)
-        }
-      },
-    })
+    if (!await confirmAction('确定要立即锁屏吗？')) {
+      return
+    }
+
+    await sendAndReport(targetDeviceId, RemoteActionType.LockScreen, null, '已锁屏')
   }
 
   // 关机
-  const shutdown = () => {
-    const targetDeviceId = appStore.selectedDeviceId
-    console.log('shutdown called, targetDeviceId:', targetDeviceId)
-
-    if (!ws.isConnected.value) {
-      uni.showToast({
-        title: '未连接到服务器',
-        icon: 'none',
-      })
-      return false
-    }
-
+  const shutdown = async () => {
+    const targetDeviceId = ensureTargetDevice()
     if (!targetDeviceId) {
-      uni.showToast({
-        title: '未选择设备',
-        icon: 'none',
-      })
-      return false
+      return
     }
 
-    uni.showModal({
-      title: '确认操作',
-      content: '确定要立即关机吗？此操作不可撤销！',
-      confirmColor: '#ff4444',
-      success: (res) => {
-        if (res.confirm) {
-          ws.sendShutdown(targetDeviceId)
-        }
-      },
-    })
+    if (!await confirmAction('确定要立即关机吗？此操作不可撤销！', '#ff4444')) {
+      return
+    }
+
+    await sendAndReport(targetDeviceId, RemoteActionType.Shutdown, null, '关机指令已执行')
   }
 
   // 保存配置
-  const saveConfig = () => {
+  const saveConfig = async (): Promise<CommandResult> => {
     console.log('saveConfig called, connection status:', ws.isConnected.value)
 
-    if (!ws.isConnected.value) {
-      uni.showToast({
-        title: '未连接到服务器',
-        icon: 'none',
-      })
-      return false
-    }
-
-    const targetDeviceId = appStore.selectedDeviceId
-    console.log('Target device ID:', targetDeviceId)
-
+    const targetDeviceId = ensureTargetDevice()
     if (!targetDeviceId) {
-      uni.showToast({
-        title: '未选择设备',
-        icon: 'none',
-      })
-      return false
+      return { success: false, message: '', requestId: '', timedOut: false }
     }
 
     const normalizedBlockedApps = (appStore.appConfig.blockedApps || []).map((app) => {
@@ -266,90 +278,50 @@ export function useDeviceControl() {
     }
 
     console.log('Sending config:', config)
-    const result = ws.sendConfig(config)
-    console.log('sendConfig result:', result)
-
-    uni.showToast({
-      title: result ? '配置已发送，正在同步...' : '发送失败',
-      icon: result ? 'success' : 'none',
-    })
-    return result
+    return sendAndReport(targetDeviceId, RemoteActionType.UpdateConfig, config, '配置已保存')
   }
 
   // 远程解除锁定 / 重新启用限制检测
-  const resetLockState = () => {
-    const targetDeviceId = appStore.selectedDeviceId
-    if (!ws.isConnected.value) {
-      uni.showToast({ title: '未连接到服务器', icon: 'none' })
-      return false
-    }
+  const resetLockState = async () => {
+    const targetDeviceId = ensureTargetDevice()
     if (!targetDeviceId) {
-      uni.showToast({ title: '未选择设备', icon: 'none' })
       return false
     }
 
-    uni.showModal({
-      title: '解除锁定',
-      content: '确定要解除当前锁定状态并重新启用限制检测吗？',
-      success: (res) => {
-        if (res.confirm) {
-          const sent = ws.sendCommand(targetDeviceId, RemoteActionType.UpdateConfig, {
-            type: 'resetLockState',
-          })
-          uni.showToast({
-            title: sent ? '已发送解除锁定指令' : '发送失败',
-            icon: sent ? 'success' : 'none',
-          })
-        }
-      },
-    })
+    if (!await confirmAction('确定要解除当前锁定状态并重新启用限制检测吗？')) {
+      return false
+    }
+
+    const result = await sendAndReport(
+      targetDeviceId,
+      RemoteActionType.UpdateConfig,
+      { type: 'resetLockState' },
+      '已解除锁定',
+    )
+    return result.success
   }
 
   // 远程触发检查更新
-  const checkUpdate = () => {
-    const targetDeviceId = appStore.selectedDeviceId
-    if (!ws.isConnected.value) {
-      uni.showToast({ title: '未连接到服务器', icon: 'none' })
-      return false
-    }
-    if (!targetDeviceId) {
-      uni.showToast({ title: '未选择设备', icon: 'none' })
-      return false
-    }
-
-    const sent = ws.sendCommand(targetDeviceId, RemoteActionType.UpdateConfig, {
-      type: 'checkUpdate',
-    })
-    uni.showToast({
-      title: sent ? '已触发客户端检查更新' : '发送失败',
-      icon: sent ? 'success' : 'none',
-    })
-    return sent
+  const checkUpdate = async () => {
+    const result = await sendAndWait(
+      RemoteActionType.UpdateConfig,
+      { type: 'checkUpdate' },
+      '已触发客户端检查更新',
+    )
+    return result.success
   }
 
-  // 远程修改客户端管理员密码（需校验当前密码）
-  const changePassword = (currentPassword: string, newPassword: string) => {
-    const targetDeviceId = appStore.selectedDeviceId
-    if (!ws.isConnected.value) {
-      uni.showToast({ title: '未连接到服务器', icon: 'none' })
-      return false
-    }
-    if (!targetDeviceId) {
-      uni.showToast({ title: '未选择设备', icon: 'none' })
-      return false
-    }
-
-    const sent = ws.sendCommand(targetDeviceId, RemoteActionType.UpdateConfig, {
-      type: 'changePassword',
-      currentPassword,
-      newPassword,
-    })
-    uni.showToast({
-      title: sent ? '修改密码指令已发送' : '发送失败',
-      icon: sent ? 'success' : 'none',
-    })
-    return sent
-  }
+  // 远程修改客户端管理员密码（电脑端会校验当前密码）
+  const changePassword = (currentPassword: string, newPassword: string) =>
+    sendAndWait(
+      RemoteActionType.UpdateConfig,
+      {
+        type: 'changePassword',
+        currentPassword,
+        newPassword,
+      },
+      '管理员密码已修改',
+    )
 
   return {
     connectionStatusText,

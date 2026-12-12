@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using parentcontrol.Models;
 
 namespace parentcontrol.Services;
 
@@ -64,22 +63,6 @@ public static class SystemActionService
     #endregion
 
     /// <summary>
-    /// 执行超时动作
-    /// </summary>
-    public static void ExecuteAction(TimeLimitAction action)
-    {
-        switch (action)
-        {
-            case TimeLimitAction.LockScreen:
-                LockScreen();
-                break;
-            case TimeLimitAction.Shutdown:
-                Shutdown();
-                break;
-        }
-    }
-
-    /// <summary>
     /// 锁定屏幕
     /// </summary>
     public static void LockScreen()
@@ -109,32 +92,51 @@ public static class SystemActionService
     }
 
     /// <summary>
-    /// 关机 - 使用三层策略确保强制关闭
+    /// 发起一次强制关机请求 - 使用三层策略确保强制关闭
     /// </summary>
-    public static void Shutdown()
+    /// <remarks>
+    /// 返回值只表示 Windows 是否受理了请求，不代表电脑已经关闭。需要保证执行的关机必须通过
+    /// <see cref="ShutdownEnforcementService"/> 发起，由它持续重试直到电脑真正关机。
+    /// </remarks>
+    public static ShutdownAttemptResult TryShutdown()
     {
-        // 第一层：启用关机权限后使用 ExitWindowsEx
-        if (TryEnableShutdownPrivilege())
+        var exitWindowsError = EnableShutdownPrivilege();
+        if (exitWindowsError == 0)
         {
+            // 第一层：启用关机权限后使用 ExitWindowsEx
             try
             {
                 if (ExitWindowsEx(EWX_SHUTDOWN | EWX_FORCE | EWX_POWEROFF, 0))
-                    return;
+                {
+                    return ShutdownAttemptResult.AcceptedBy("ExitWindowsEx");
+                }
+
+                exitWindowsError = Marshal.GetLastWin32Error();
+                Debug.WriteLine($"ExitWindowsEx关机失败，错误码: {exitWindowsError}");
             }
             catch (Exception ex)
             {
+                exitWindowsError = -1;
                 Debug.WriteLine($"ExitWindowsEx关机失败: {ex.Message}");
             }
         }
+        else
+        {
+            Debug.WriteLine($"启用关机权限失败，错误码: {exitWindowsError}");
+        }
 
         // 第二层：使用 InitiateShutdown API（强制关闭所有应用）
+        var initiateShutdownError = -1;
         try
         {
-            var result = InitiateShutdown(null, null, 0, 0,
+            initiateShutdownError = InitiateShutdown(null, null, 0, 0,
                 SHUTDOWN_POWEROFF | SHUTDOWN_FORCE_OTHERS | SHUTDOWN_FORCE_SELF);
-            if (result == 0)
-                return;
-            Debug.WriteLine($"InitiateShutdown返回错误: {result}");
+            if (initiateShutdownError == 0)
+            {
+                return ShutdownAttemptResult.AcceptedBy("InitiateShutdown");
+            }
+
+            Debug.WriteLine($"InitiateShutdown返回错误: {initiateShutdownError}");
         }
         catch (Exception ex)
         {
@@ -142,32 +144,48 @@ public static class SystemActionService
         }
 
         // 第三层：使用 shutdown.exe 命令兜底
+        int? shutdownExExitCode = null;
         try
         {
-            Process.Start(new ProcessStartInfo
+            using var process = Process.Start(new ProcessStartInfo
             {
                 FileName = "shutdown.exe",
                 Arguments = "/s /t 0 /f",
                 UseShellExecute = false,
                 CreateNoWindow = true
             });
+            if (process != null && process.WaitForExit(3000))
+            {
+                shutdownExExitCode = process.ExitCode;
+                if (shutdownExExitCode == 0)
+                {
+                    return ShutdownAttemptResult.AcceptedBy("shutdown.exe");
+                }
+            }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"命令关机失败: {ex.Message}");
         }
+
+        var detail = $"ExitWindowsEx={exitWindowsError}, InitiateShutdown={initiateShutdownError}, " +
+                     $"shutdown.exe={shutdownExExitCode?.ToString() ?? "无结果"}";
+        var errorCode = exitWindowsError != 0 ? exitWindowsError : shutdownExExitCode ?? initiateShutdownError;
+        return ShutdownAttemptResult.Failed("shutdown.exe", errorCode, detail);
     }
 
     /// <summary>
-    /// 启用关机权限
+    /// 启用关机权限。成功返回 0，失败返回 Win32 错误码。
     /// </summary>
-    private static bool TryEnableShutdownPrivilege()
+    private static int EnableShutdownPrivilege()
     {
         try
         {
-            if (!OpenProcessToken(Process.GetCurrentProcess().Handle,
-                TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out var tokenHandle))
-                return false;
+            using var process = Process.GetCurrentProcess();
+            if (!OpenProcessToken(process.Handle, TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out var tokenHandle))
+            {
+                return Marshal.GetLastWin32Error();
+            }
 
             try
             {
@@ -178,12 +196,17 @@ public static class SystemActionService
                 };
 
                 if (!LookupPrivilegeValue(null, SE_SHUTDOWN_NAME, ref tp.Luid))
-                    return false;
+                {
+                    return Marshal.GetLastWin32Error();
+                }
 
+                // AdjustTokenPrivileges 在权限未分配时也返回 true，所以还要检查错误码。
                 if (!AdjustTokenPrivileges(tokenHandle, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero))
-                    return false;
+                {
+                    return Marshal.GetLastWin32Error();
+                }
 
-                return Marshal.GetLastWin32Error() == 0;
+                return Marshal.GetLastWin32Error();
             }
             finally
             {
@@ -193,7 +216,7 @@ public static class SystemActionService
         catch (Exception ex)
         {
             Debug.WriteLine($"启用关机权限失败: {ex.Message}");
-            return false;
+            return -1;
         }
     }
 }

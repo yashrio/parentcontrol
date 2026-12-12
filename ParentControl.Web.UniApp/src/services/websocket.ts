@@ -1,18 +1,26 @@
 import type {
   AppConfig,
   CommandMessage,
+  CommandResult,
   HeartbeatMessage,
   Message,
-  MessageType,
 } from '@/types'
 import { onUnmounted, ref } from 'vue'
-import { ConnectionStatus } from '@/types'
+import { ConnectionStatus, MessageType } from '@/types'
+
+// 等待电脑回传结果的指令
+interface PendingCommand {
+  resolve: (result: CommandResult) => void
+  timer: ReturnType<typeof setTimeout>
+}
 
 // WebSocket 服务类
 class WebSocketService {
   private reconnectTimer: number | null = null
   private heartbeatTimer: number | null = null
   private messageHandlers: Map<MessageType, Array<(msg: any) => void>> = new Map()
+  // 已发出、还在等待电脑回传结果的指令：请求编号 -> 等待方
+  private pendingCommands: Map<string, PendingCommand> = new Map()
   private _connectionStatus = ref<ConnectionStatus>(ConnectionStatus.Disconnected)
   private _isConnected = ref(false)
   private webSocket: WebSocket | null = null
@@ -118,6 +126,7 @@ class WebSocketService {
         this._connectionStatus.value = ConnectionStatus.Disconnected
         this._isConnected.value = false
         this.stopHeartbeat()
+        this.failPendingCommands('与服务器的连接已断开')
         this.scheduleReconnect()
       }
 
@@ -150,6 +159,7 @@ class WebSocketService {
       this.webSocket.close()
       this.webSocket = null
     }
+    this.failPendingCommands('已断开与服务器的连接')
     this._connectionStatus.value = ConnectionStatus.Disconnected
     this._isConnected.value = false
   }
@@ -201,10 +211,53 @@ class WebSocketService {
     // 兼容 PascalCase 和 camelCase 的 type 字段
     const messageType = (message as any).Type ?? message.type
     console.log('Handling message type:', messageType, 'handlers:', this.messageHandlers.has(messageType))
+
+    // 带请求编号的结果直接交给等待它的调用方，不再走通用提示
+    const requestId = (message as any).requestId ?? (message as any).RequestId
+    const pending = requestId ? this.pendingCommands.get(requestId) : undefined
+    if (messageType === MessageType.Response && pending) {
+      this.pendingCommands.delete(requestId)
+      clearTimeout(pending.timer)
+      pending.resolve(this.toCommandResult(message))
+      return
+    }
+
     const handlers = this.messageHandlers.get(messageType)
     if (handlers) {
       handlers.forEach(handler => handler(message))
     }
+  }
+
+  // 指令统一带上请求方信息和请求编号：电脑会把结果回给这个请求方，并原样带回编号
+  private withRequestContext(data?: Record<string, any> | null) {
+    return {
+      ...(data ?? {}),
+      requesterDeviceId: this.deviceId,
+      requestId: this.nextRequestId(),
+    }
+  }
+
+  private nextRequestId(): string {
+    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+  }
+
+  // 服务端转发后的字段名是首字母大写的，这里两种写法都兼容
+  private toCommandResult(message: any): CommandResult {
+    return {
+      success: Boolean(message?.success ?? message?.Success),
+      message: String(message?.message ?? message?.Message ?? '').replace(/^Error:\s*/, ''),
+      requestId: String(message?.requestId ?? message?.RequestId ?? ''),
+      timedOut: false,
+    }
+  }
+
+  // 连接断开后等不到结果了，让所有等待方立即返回
+  private failPendingCommands(message: string) {
+    this.pendingCommands.forEach((pending) => {
+      clearTimeout(pending.timer)
+      pending.resolve({ success: false, message, requestId: '', timedOut: false })
+    })
+    this.pendingCommands.clear()
   }
 
   // 开始心跳
@@ -252,7 +305,7 @@ class WebSocketService {
       type: 2, // Command
       deviceId: targetDeviceId,
       action: 0, // LockScreen
-      data: null,
+      data: this.withRequestContext(),
     }
     return this.send(command)
   }
@@ -264,7 +317,7 @@ class WebSocketService {
       type: 2, // Command
       deviceId: targetDeviceId,
       action: 1, // Shutdown
-      data: null,
+      data: this.withRequestContext(),
     }
     return this.send(command)
   }
@@ -280,7 +333,7 @@ class WebSocketService {
       type: 2, // Command
       deviceId: targetDeviceId, // 目标设备ID（PC）
       action: 2, // UpdateConfig
-      data: config,
+      data: this.withRequestContext(config),
     }
     console.log('Sending command:', command)
     return this.send(command)
@@ -305,9 +358,43 @@ class WebSocketService {
       type: 2, // Command
       deviceId: targetDeviceId,
       action,
-      data,
+      data: this.withRequestContext(data),
     }
     return this.send(command)
+  }
+
+  // 发送指令并等待电脑回传的执行结果。设备离线、电脑端版本过旧或执行出错都会如实返回。
+  // message 为空字符串表示连接服务已向用户提示过（例如未连接到服务器），调用方不必再提示。
+  sendCommandWithResult(
+    targetDeviceId: string,
+    action: number,
+    data?: Record<string, any> | null,
+    timeoutMs: number = 10000,
+  ): Promise<CommandResult> {
+    const requestId = this.nextRequestId()
+    const command: CommandMessage = {
+      type: MessageType.Command,
+      deviceId: targetDeviceId,
+      action,
+      data: { ...(data ?? {}), requesterDeviceId: this.deviceId, requestId },
+    }
+
+    if (!this.send(command)) {
+      return Promise.resolve({ success: false, message: '', requestId, timedOut: false })
+    }
+
+    return new Promise<CommandResult>((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingCommands.delete(requestId)
+        resolve({
+          success: false,
+          message: '设备没有回应。请确认电脑在线，并且电脑端客户端已升级到最新版本',
+          requestId,
+          timedOut: true,
+        })
+      }, timeoutMs)
+      this.pendingCommands.set(requestId, { resolve, timer })
+    })
   }
 
   // 清理
@@ -342,5 +429,11 @@ export function useWebSocket() {
     sendConfig: (config: AppConfig) => webSocketService.sendConfig(config),
     sendQueryUsageHistory: (targetDeviceId: string, date: string) => webSocketService.sendQueryUsageHistory(targetDeviceId, date),
     sendCommand: (targetDeviceId: string, action: number, data: any) => webSocketService.sendCommand(targetDeviceId, action, data),
+    sendCommandWithResult: (
+      targetDeviceId: string,
+      action: number,
+      data?: Record<string, any> | null,
+      timeoutMs?: number,
+    ) => webSocketService.sendCommandWithResult(targetDeviceId, action, data, timeoutMs),
   }
 }

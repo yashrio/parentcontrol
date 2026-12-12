@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ParentControl.Shared.Protocol;
 
@@ -42,7 +43,11 @@ public enum RemoteActionType
     Shutdown,
     UpdateConfig,
     QueryUsageHistory,
-    None
+    None,
+    /// <summary>
+    /// 启动开始菜单里的应用。数值只能在末尾追加，新旧的客户端和网页都按数值通信。
+    /// </summary>
+    LaunchApp
 }
 
 /// <summary>
@@ -97,6 +102,12 @@ public class ResponseMessage : Message
     public string DeviceId { get; set; } = string.Empty;
     public bool Success { get; set; }
     public string Message { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 对应指令携带的请求编号，由设备原样带回，供请求方把结果对回原请求。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequestId { get; set; }
 }
 
 /// <summary>
@@ -148,6 +159,19 @@ public class DeviceStatus
     public bool AutoCheckUpdate { get; set; } = true;
     public int UpdateCheckIntervalMinutes { get; set; } = 5;
     public string UpdateChannel { get; set; } = "stable";
+
+    // 电脑上的应用列表（开始菜单里的快捷方式），可供远程启动
+    public List<InstalledAppInfo>? InstalledApps { get; set; }
+}
+
+/// <summary>
+/// 电脑上可供远程启动的应用。Id 由电脑端根据快捷方式位置生成，不包含路径信息。
+/// </summary>
+public class InstalledAppInfo
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
 }
 
 /// <summary>

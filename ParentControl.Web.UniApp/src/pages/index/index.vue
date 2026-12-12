@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
 import QuickActions from '@/components/actions/QuickActions.vue'
+import RemoteLaunch from '@/components/actions/RemoteLaunch.vue'
 import ConfigForm from '@/components/config/ConfigForm.vue'
 import AppUsageList from '@/components/device/AppUsageList.vue'
 import ConnectionStatus from '@/components/device/ConnectionStatus.vue'
@@ -85,6 +86,9 @@ onUnmounted(() => {
 
         <!-- 快速操作 -->
         <QuickActions />
+
+        <!-- 远程启动电脑上的应用 -->
+        <RemoteLaunch />
 
         <!-- 配置管理 -->
         <ConfigForm />

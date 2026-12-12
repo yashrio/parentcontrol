@@ -227,20 +227,17 @@ export const useAppStore = defineStore('app', () => {
       }
     })
 
-    // 监听响应消息
+    // 监听响应消息。带请求编号的结果已在通信服务里交给等待方，这里只处理其余的。
     webSocketService.on(MessageType.Response, (msg: any) => {
-      if (msg.success) {
-        uni.showToast({
-          title: msg.message || '操作成功',
-          icon: 'success',
-        })
-      }
-      else {
-        uni.showToast({
-          title: msg.message || '操作失败',
-          icon: 'none',
-        })
-      }
+      // 服务端转发后的字段名首字母大写，两种写法都兼容
+      const success = Boolean(msg.success ?? msg.Success)
+      const message = String(msg.message ?? msg.Message ?? '')
+      uni.showToast({
+        title: success
+          ? (message && message !== 'Command executed' ? message : '操作成功')
+          : (message || '操作失败'),
+        icon: success ? 'success' : 'none',
+      })
     })
   }
 

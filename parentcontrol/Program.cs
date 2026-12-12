@@ -212,6 +212,7 @@ internal static class Program
             });
 
             var logger = loggerFactory.CreateLogger("Program");
+            ShutdownEnforcementService.Logger = loggerFactory.CreateLogger<ShutdownSupervisor>();
 
             // 初始化服务
             var settingsService = new SettingsService();

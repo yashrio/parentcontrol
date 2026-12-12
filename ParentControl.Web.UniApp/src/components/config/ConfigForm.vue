@@ -654,7 +654,7 @@ const handleCurrentPasswordChange = (e: any) => passwordForm.value.currentPasswo
 const handleNewPasswordChange = (e: any) => passwordForm.value.newPassword = e.detail.value
 const handleConfirmPasswordChange = (e: any) => passwordForm.value.confirmPassword = e.detail.value
 
-const submitChangePassword = () => {
+const submitChangePassword = async () => {
   if (!passwordForm.value.currentPassword) {
     uni.showToast({ title: '请输入当前密码', icon: 'none' })
     return
@@ -668,8 +668,14 @@ const submitChangePassword = () => {
     return
   }
 
-  const sent = changePassword(passwordForm.value.currentPassword, passwordForm.value.newPassword)
-  if (sent) {
+  // 等电脑校验当前密码后再决定是否关闭弹窗
+  const result = await changePassword(passwordForm.value.currentPassword, passwordForm.value.newPassword)
+  if (result.success) {
+    passwordForm.value = {
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: '',
+    }
     passwordPopupRef.value?.close()
   }
 }

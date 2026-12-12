@@ -18,6 +18,8 @@ public class RemoteControlService : IDisposable
     private readonly SettingsService _settingsService;
     private readonly MonitorService _monitorService;
     private readonly UpdateService? _updateService;
+    private readonly InstalledAppCatalog _installedAppCatalog;
+    private readonly RemoteLaunchService _remoteLaunchService;
     private readonly ILogger<RemoteControlService> _logger;
     private readonly string _deviceId;
     private readonly string _token;
@@ -76,10 +78,21 @@ public class RemoteControlService : IDisposable
         _commandHandler = new CommandHandler(
             _client,
             onLockScreen: () => SystemActionService.LockScreen(),
-            onShutdown: () => SystemActionService.Shutdown(),
+            onShutdown: () => ShutdownEnforcementService.Demand(
+                ShutdownEnforcementService.RemoteCommandKey,
+                "家长远程关机"),
             onUpdateConfig: OnUpdateConfig,
             getUsageByDate: date => _settingsService.GetUsageByDate(date),
-            loggerFactory.CreateLogger<ParentControl.Client.Client.Services.CommandHandler>());
+            loggerFactory.CreateLogger<ParentControl.Client.Client.Services.CommandHandler>(),
+            launchApp: LaunchApp);
+
+        // 开始菜单应用目录与远程启动
+        _installedAppCatalog = new InstalledAppCatalog();
+        _remoteLaunchService = new RemoteLaunchService(
+            _installedAppCatalog,
+            startInfo => System.Diagnostics.Process.Start(startInfo)?.Dispose(),
+            () => _monitorService.IsSessionLocked,
+            message => _logger.LogInformation("{LaunchMessage}", message));
 
         // 创建状态报告器
         _statusReporter = new StatusReporter(
@@ -302,10 +315,35 @@ public class RemoteControlService : IDisposable
             // 自动更新设置
             AutoCheckUpdate = _settingsService.Settings.AutoCheckUpdate,
             UpdateCheckIntervalMinutes = _settingsService.Settings.UpdateCheckIntervalMinutes,
-            UpdateChannel = _settingsService.Settings.UpdateChannel
+            UpdateChannel = _settingsService.Settings.UpdateChannel,
+
+            // 电脑上的应用列表（开始菜单），供网页远程启动。只上报编号、名称和分类。
+            InstalledApps = _installedAppCatalog.GetEntries()
+                .OrderBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(entry => new InstalledAppInfo
+                {
+                    Id = entry.Id,
+                    Name = entry.Name,
+                    Category = entry.Category
+                })
+                .ToList()
         };
 
         return status;
+    }
+
+    /// <summary>
+    /// 远程启动应用。指令只带应用编号，这里按本机扫描到的开始菜单列表找到并打开快捷方式。
+    /// </summary>
+    private ResponseMessage LaunchApp(string appId)
+    {
+        var result = _remoteLaunchService.Launch(appId);
+        return new ResponseMessage
+        {
+            Success = result.Success,
+            Message = result.Message
+        };
     }
 
     /// <summary>

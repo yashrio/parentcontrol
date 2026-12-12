@@ -507,15 +507,9 @@ public class MainForm : Form
             return;
         }
 
-        // 执行超时动作
-        var action = _settingsService.Settings.ActionOnTimeLimit;
-
-        // 显示倒计时窗体，然后执行动作
-        TimeLimitActionForm.ShowAndExecute(
-            action,
-            () => SystemActionService.ExecuteAction(action),
-            _settingsService.VerifyPassword,
-            _settingsService.Settings.TimeLimitActionDelaySeconds);
+        // 使用生效的配置（考虑场景模板）决定超时动作和倒计时
+        var settings = _settingsService.GetEffectiveSettings();
+        ShowLimitCountdown(settings.ActionOnTimeLimit, settings.TimeLimitActionDelaySeconds, timeSlot: false);
 
         UpdateNotifyIconText();
     }
@@ -528,14 +522,37 @@ public class MainForm : Form
             return;
         }
 
-        // 显示倒计时执行窗体
-        TimeLimitActionForm.ShowAndExecute(
-            e.Action,
-            () => SystemActionService.ExecuteAction(e.Action),
-            _settingsService.VerifyPassword,
-            _settingsService.Settings.TimeLimitActionDelaySeconds);
+        var settings = _settingsService.GetEffectiveSettings();
+        ShowLimitCountdown(e.Action, settings.TimeLimitActionDelaySeconds, timeSlot: true);
 
         UpdateNotifyIconText();
+    }
+
+    /// <summary>
+    /// 显示超时倒计时，结束后执行超时动作。关机通过关机监督服务执行：
+    /// 只要电脑没有真正关机就会每秒重试，直到关机成功或家长调整了限制。
+    /// </summary>
+    private void ShowLimitCountdown(TimeLimitAction action, int countdownSeconds, bool timeSlot)
+    {
+        TimeLimitActionForm.ShowAndExecute(
+            action,
+            () =>
+            {
+                if (action != TimeLimitAction.Shutdown)
+                {
+                    SystemActionService.LockScreen();
+                }
+                else if (timeSlot)
+                {
+                    _monitorService.DemandTimeSlotShutdown();
+                }
+                else
+                {
+                    _monitorService.DemandDailyLimitShutdown();
+                }
+            },
+            _settingsService.VerifyPassword,
+            countdownSeconds);
     }
 
     private void OnScheduledShutdownDue(object? sender, ScheduledShutdownEventArgs e)
@@ -549,11 +566,7 @@ public class MainForm : Form
         var remainingSeconds = Math.Max(0, e.RemainingSeconds);
         TimeLimitActionForm.ShowAndExecute(
             TimeLimitAction.Shutdown,
-            () =>
-            {
-                _monitorService.MarkScheduledShutdownExecuted(e.Schedule);
-                SystemActionService.Shutdown();
-            },
+            () => _monitorService.DemandScheduledShutdown(e.Schedule),
             _settingsService.VerifyPassword,
             remainingSeconds,
             "家长控制 - 自动关机",

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Text.Json;
 using ParentControl.Shared.Protocol;
 
 namespace ParentControl.Client.Client.Services;
@@ -13,6 +14,7 @@ public class CommandHandler : IDisposable
     private readonly System.Action? _onShutdown;
     private readonly System.Action<object>? _onUpdateConfig;
     private readonly System.Func<DateOnly, object?>? _getUsageByDate;
+    private readonly System.Func<string, ResponseMessage>? _launchApp;
     private readonly ILogger<CommandHandler> _logger;
 
     public CommandHandler(
@@ -21,13 +23,15 @@ public class CommandHandler : IDisposable
         System.Action? onShutdown,
         System.Action<object>? onUpdateConfig,
         System.Func<DateOnly, object?>? getUsageByDate,
-        ILogger<CommandHandler> logger)
+        ILogger<CommandHandler> logger,
+        System.Func<string, ResponseMessage>? launchApp = null)
     {
         _client = client;
         _onLockScreen = onLockScreen;
         _onShutdown = onShutdown;
         _onUpdateConfig = onUpdateConfig;
         _getUsageByDate = getUsageByDate;
+        _launchApp = launchApp;
         _logger = logger;
 
         // 订阅消息事件
@@ -59,6 +63,13 @@ public class CommandHandler : IDisposable
     {
         _logger.LogInformation($"Received command: {commandMessage.Action}");
 
+        // 请求方带上自己的设备 ID 时结果回给请求方，否则沿用旧规则回给目标设备。
+        var hasRequester = TryReadDataProperty(commandMessage.Data, "requesterDeviceId", out var requesterDeviceId);
+        var replyTo = hasRequester && !string.IsNullOrWhiteSpace(requesterDeviceId)
+            ? requesterDeviceId
+            : commandMessage.DeviceId;
+        TryReadDataProperty(commandMessage.Data, "requestId", out var requestId);
+
         try
         {
             switch (commandMessage.Action)
@@ -79,18 +90,23 @@ public class CommandHandler : IDisposable
                     _logger.LogInformation("Handling QueryUsageHistory command");
                     await HandleQueryUsageHistoryAsync(commandMessage.DeviceId, commandMessage.Data);
                     return; // 单独发送响应
+                case RemoteActionType.LaunchApp:
+                    await HandleLaunchAppAsync(commandMessage, replyTo, requestId);
+                    return; // 单独发送响应
                 default:
+                    // 不认识的指令必须如实回失败，否则请求方会把“没有执行”当成成功。
                     _logger.LogWarning($"Unknown command: {commandMessage.Action}");
-                    break;
+                    await SendResponseAsync(replyTo, requestId, false, $"不支持的指令: {commandMessage.Action}");
+                    return;
             }
 
             // 发送响应
-            await SendResponseAsync(commandMessage.DeviceId, true, "Command executed");
+            await SendResponseAsync(replyTo, requestId, true, "Command executed");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, $"Error executing command: {commandMessage.Action}");
-            await SendResponseAsync(commandMessage.DeviceId, false, $"Error: {ex.Message}");
+            await SendResponseAsync(replyTo, requestId, false, $"Error: {ex.Message}");
         }
     }
 
@@ -119,6 +135,35 @@ public class CommandHandler : IDisposable
     {
         _logger.LogInformation("Executing UpdateConfig command");
         _onUpdateConfig?.Invoke(config);
+    }
+
+    /// <summary>
+    /// 启动应用。指令只携带应用编号，由宿主决定这个编号对应哪个程序。
+    /// </summary>
+    private async Task HandleLaunchAppAsync(CommandMessage commandMessage, string replyTo, string? requestId)
+    {
+        _logger.LogInformation("Handling LaunchApp command");
+
+        ResponseMessage? response = null;
+        if (_launchApp is not null &&
+            TryReadDataProperty(commandMessage.Data, "appId", out var appId) &&
+            !string.IsNullOrWhiteSpace(appId))
+        {
+            response = _launchApp(appId.Trim());
+        }
+
+        response ??= new ResponseMessage
+        {
+            Success = false,
+            Message = "无法启动：当前客户端不支持远程启动，或指令缺少应用编号"
+        };
+        response.Type = MessageType.Response;
+        response.DeviceId = replyTo;
+        response.RequestId ??= requestId;
+
+        await _client.SendMessageAsync(response);
+        _logger.LogInformation(
+            $"LaunchApp response sent: success={response.Success}, message={response.Message}");
     }
 
     /// <summary>
@@ -249,18 +294,52 @@ public class CommandHandler : IDisposable
     /// <summary>
     /// 发送响应（异步）
     /// </summary>
-    private async Task SendResponseAsync(string deviceId, bool success, string message)
+    private async Task SendResponseAsync(string replyToDeviceId, string? requestId, bool success, string message)
     {
         var response = new ResponseMessage
         {
             Type = MessageType.Response,
-            DeviceId = deviceId,
+            DeviceId = replyToDeviceId,
             Success = success,
-            Message = message
+            Message = message,
+            RequestId = requestId
         };
 
         await _client.SendMessageAsync(response);
         _logger.LogDebug($"Sent response: {message}");
+    }
+
+    /// <summary>
+    /// 读取指令 data 里的字符串属性。data 可能是 JsonElement，也可能是普通对象。
+    /// </summary>
+    private bool TryReadDataProperty(object? data, string name, out string? value)
+    {
+        value = null;
+        if (data is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var dataJson = JsonSerializer.Serialize(data, jsonOptions);
+            var properties = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(dataJson, jsonOptions);
+            if (properties is null ||
+                !properties.TryGetValue(name, out var element) ||
+                element.ValueKind != JsonValueKind.String)
+            {
+                return false;
+            }
+
+            value = element.GetString();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug($"Could not read '{name}' from command data: {ex.Message}");
+            return false;
+        }
     }
 
     public void Dispose()

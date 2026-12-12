@@ -15,6 +15,23 @@ export enum RemoteActionType {
   UpdateConfig = 2,
   QueryUsageHistory = 3,
   None = 4,
+  // 新增动作只能在末尾追加数值，新旧版本的网页和电脑端都按数值通信
+  LaunchApp = 5,
+}
+
+// 指令在电脑上的执行结果
+export interface CommandResult {
+  success: boolean
+  message: string
+  requestId: string
+  timedOut: boolean
+}
+
+// 电脑上可供远程启动的应用（开始菜单里的快捷方式）
+export interface InstalledAppInfo {
+  id: string
+  name: string
+  category: string
 }
 
 // 连接状态
@@ -95,6 +112,8 @@ export interface DeviceStatus {
   autoCheckUpdate?: boolean
   updateCheckIntervalMinutes?: number
   updateChannel?: 'stable' | 'beta'
+  // 电脑上的应用列表。电脑端版本过旧时没有这个字段。
+  installedApps?: InstalledAppInfo[] | null
 }
 
 // 场景模板信息（简化版，用于设备状态）

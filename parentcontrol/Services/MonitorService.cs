@@ -67,6 +67,11 @@ public class MonitorService : IDisposable
     public bool IsLocked => _isLocked;
 
     /// <summary>
+    /// Windows 会话是否处于锁屏状态
+    /// </summary>
+    public bool IsSessionLocked => _isSessionLocked;
+
+    /// <summary>
     /// 是否已显示警告
     /// </summary>
     public bool WarningShown => _warningShown;
@@ -150,7 +155,7 @@ public class MonitorService : IDisposable
             _isActionExecuted = true;
             OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
             {
-                Action = _settingsService.Settings.ActionOnTimeLimit
+                Action = GetEffectiveAction()
             });
         }
         else
@@ -229,7 +234,7 @@ public class MonitorService : IDisposable
                 _isActionExecuted = true;
                 OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
                 {
-                    Action = _settingsService.Settings.ActionOnTimeLimit
+                    Action = GetEffectiveAction()
                 });
             }
         }
@@ -238,6 +243,7 @@ public class MonitorService : IDisposable
         {
             _isLocked = false;
             _isActionExecuted = false;
+            ReleaseLimitShutdowns();
             _lastCheckTime = DateTime.UtcNow;
             if (!_isSessionLocked)
             {
@@ -262,6 +268,7 @@ public class MonitorService : IDisposable
         _warningShown = false;
         _timeSlotWarningShown = false;
         _isActionExecuted = false;
+        ReleaseLimitShutdowns();
         _lastCheckTime = DateTime.UtcNow;
         if (!_isSessionLocked)
         {
@@ -419,6 +426,13 @@ public class MonitorService : IDisposable
                 continue;
             }
 
+            // 已登记的关机要求由关机监督服务持续重试直到真正关机，这里不再重复触发。
+            if (evaluation.Decision == ScheduledShutdownDecision.Execute &&
+                ShutdownEnforcementService.HasDemand(GetScheduledShutdownDemandKey(schedule.Time)))
+            {
+                continue;
+            }
+
             var args = new ScheduledShutdownEventArgs
             {
                 Schedule = schedule,
@@ -430,17 +444,10 @@ public class MonitorService : IDisposable
                 $"[Monitor] 定时关机进入执行流程: {schedule.Time}, 剩余 {evaluation.RemainingSeconds} 秒");
             if (ScheduledShutdownDue is null)
             {
+                // 没有界面负责倒计时时，宽限期一到就登记关机要求。
                 if (evaluation.Decision == ScheduledShutdownDecision.Execute)
                 {
-                    MarkScheduledShutdownExecuted(schedule);
-                    try
-                    {
-                        SystemActionService.Shutdown();
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"定时关机执行失败: {ex.Message}");
-                    }
+                    DemandScheduledShutdown(schedule);
                 }
             }
             else
@@ -452,15 +459,98 @@ public class MonitorService : IDisposable
         }
     }
 
-    public void MarkScheduledShutdownExecuted(ScheduledShutdownTime schedule)
+    /// <summary>
+    /// 登记定时关机要求并立即发起关机。电脑没有真正关机时每秒重试，直到关机成功、
+    /// 家长用密码取消、或该时间点当天不再需要关机。
+    /// </summary>
+    public void DemandScheduledShutdown(ScheduledShutdownTime schedule)
     {
-        _scheduledShutdownStateService.MarkExecuted(schedule, DateTime.Now);
+        var scheduleKey = ScheduledShutdownStateService.GetScheduleKey(schedule.Time);
+        ShutdownEnforcementService.Demand(
+            GetScheduledShutdownDemandKey(schedule.Time),
+            $"定时关机 {scheduleKey}",
+            () => IsScheduledShutdownStillDue(scheduleKey));
     }
 
     public void CancelScheduledShutdown(ScheduledShutdownTime schedule)
     {
         _scheduledShutdownStateService.Cancel(schedule, DateTime.Now);
+        ShutdownEnforcementService.Release(GetScheduledShutdownDemandKey(schedule.Time));
         UpdateNotifyIconTextForScheduledShutdown();
+    }
+
+    /// <summary>
+    /// 每日使用时长达到上限：登记关机要求并立即发起关机，失败自动重试直到真正关机。
+    /// </summary>
+    public void DemandDailyLimitShutdown() =>
+        DemandLimitShutdown(ShutdownEnforcementService.DailyLimitKey, "每日使用时长已达上限", timeSlot: false);
+
+    /// <summary>
+    /// 当前不在允许使用的时段内：登记关机要求并立即发起关机，失败自动重试直到真正关机。
+    /// </summary>
+    public void DemandTimeSlotShutdown() =>
+        DemandLimitShutdown(ShutdownEnforcementService.TimeSlotKey, "当前不在允许使用的时段内", timeSlot: true);
+
+    private static string GetScheduledShutdownDemandKey(string scheduleTime) =>
+        ShutdownEnforcementService.ScheduledKeyPrefix + ScheduledShutdownStateService.GetScheduleKey(scheduleTime);
+
+    private void DemandLimitShutdown(string key, string reason, bool timeSlot) =>
+        ShutdownEnforcementService.Demand(key, reason, () => IsLimitShutdownStillDue(timeSlot));
+
+    private void ReleaseLimitShutdowns()
+    {
+        ShutdownEnforcementService.Release(ShutdownEnforcementService.DailyLimitKey);
+        ShutdownEnforcementService.Release(ShutdownEnforcementService.TimeSlotKey);
+    }
+
+    /// <summary>
+    /// 关机要求只在规则仍然要求关机时有效：家长提高或关闭了限制、切换了超时动作后会立即停止重试。
+    /// </summary>
+    private bool IsLimitShutdownStillDue(bool timeSlot)
+    {
+        try
+        {
+            var settings = _settingsService.GetEffectiveSettings();
+            if (settings.ActionOnTimeLimit != TimeLimitAction.Shutdown)
+            {
+                return false;
+            }
+
+            if (timeSlot)
+            {
+                return settings.EnableTimeSlotLimit && !_settingsService.IsWithinAllowedTime();
+            }
+
+            // 锁定状态下用量不会跨天重载，跨天后前一天的时长限制不再要求关机。
+            return settings.EnableDailyLimit &&
+                   _settingsService.Usage.Date == DateOnly.FromDateTime(DateTime.Today) &&
+                   _settingsService.IsOverTimeLimit();
+        }
+        catch (Exception ex)
+        {
+            // 读不到当前配置时不能放弃关机，下一次尝试前会再检查。
+            System.Diagnostics.Debug.WriteLine($"无法重新检查关机条件，继续关机: {ex.Message}");
+            return true;
+        }
+    }
+
+    private bool IsScheduledShutdownStillDue(string scheduleKey)
+    {
+        try
+        {
+            var now = DateTime.Now;
+            var settings = _settingsService.GetEffectiveSettings();
+            var schedule = settings.ScheduledShutdowns.FirstOrDefault(s =>
+                string.Equals(ScheduledShutdownStateService.GetScheduleKey(s.Time), scheduleKey, StringComparison.OrdinalIgnoreCase));
+            return settings.EnableScheduledShutdown && schedule is not null &&
+                   ScheduledShutdownStateService.IsDueNow(schedule, now) &&
+                   !_scheduledShutdownStateService.IsCancelled(schedule.Time, now);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"无法重新检查定时关机条件，继续关机: {ex.Message}");
+            return true;
+        }
     }
 
     private void UpdateNotifyIconTextForScheduledShutdown()
@@ -603,7 +693,7 @@ public class MonitorService : IDisposable
                 // 仍然在允许时间段外，重新触发锁屏
                 OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
                 {
-                    Action = _settingsService.Settings.ActionOnTimeLimit
+                    Action = GetEffectiveAction()
                 });
             }
             else
@@ -611,6 +701,7 @@ public class MonitorService : IDisposable
                 // 已在允许时间段内且未超时，解除锁定状态
                 _isLocked = false;
                 _isActionExecuted = false;
+                ReleaseLimitShutdowns();
                 LockReleased?.Invoke(this, EventArgs.Empty);
             }
         }
@@ -633,11 +724,17 @@ public class MonitorService : IDisposable
                 _isActionExecuted = true;
                 OutsideAllowedTime?.Invoke(this, new TimeSlotEventArgs
                 {
-                    Action = _settingsService.Settings.ActionOnTimeLimit
+                    Action = GetEffectiveAction()
                 });
             }
         }
     }
+
+    /// <summary>
+    /// 当前生效的配置（考虑场景模板）所规定的超时动作。
+    /// </summary>
+    private TimeLimitAction GetEffectiveAction() =>
+        _settingsService.GetEffectiveSettings().ActionOnTimeLimit;
 
     #region 会话通知窗口
     private class SessionNotificationWindow : NativeWindow, IDisposable
