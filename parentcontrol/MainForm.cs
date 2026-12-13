@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using parentcontrol.Forms;
 using parentcontrol.Models;
@@ -218,8 +219,8 @@ public class MainForm : Form
             _monitorService.Stop();
             StopAutoUpdateTimer();
 
-            // 尝试应用待安装的更新
-            TryApplyPendingUpdate();
+            // 退出前应用待安装的更新（和启动时用的是同一套替换逻辑）
+            TryApplyPendingUpdateAtExit();
 
             _notifyIcon!.Visible = false;
             _notifyIcon.Dispose();
@@ -228,114 +229,66 @@ public class MainForm : Form
     }
 
     /// <summary>
-    /// 尝试应用待安装的更新
+    /// 退出前应用待安装的更新。和启动时的安装是同一套代码（PendingUpdateApplier）：
+    /// 把运行中的程序改成新版本，并启动它；本进程随后由 Application.Exit 结束。
+    /// 失败的原因会写进客户端日志，更新包和标记都保留，下次启动再试。
     /// </summary>
-    private void TryApplyPendingUpdate()
+    private void TryApplyPendingUpdateAtExit()
     {
         try
         {
-            if (!_settingsService.Settings.HasPendingUpdate ||
-                string.IsNullOrEmpty(_settingsService.Settings.UpdateFilePath) ||
-                !File.Exists(_settingsService.Settings.UpdateFilePath))
+            using var loggerFactory = LoggerFactory.Create(builder =>
             {
-                return;
-            }
+                builder.AddProvider(new FileLoggerProvider(GetClientLogFilePath()));
+                builder.SetMinimumLevel(LogLevel.Information);
+            });
+            var logger = loggerFactory.CreateLogger<PendingUpdateApplier>();
 
-            var currentExePath = Process.GetCurrentProcess().MainModule?.FileName;
-            if (string.IsNullOrEmpty(currentExePath))
-                return;
+            var applier = new PendingUpdateApplier(
+                log: message => logger.LogInformation("{UpdateMessage}", message));
+            var result = applier.TryApply(out var detail);
+            logger.LogInformation("退出时安装更新：{Result} {Detail}", result, detail);
 
-            var updateFilePath = _settingsService.Settings.UpdateFilePath;
-            var updateFileSize = new FileInfo(updateFilePath).Length;
-            var currentExeDir = Path.GetDirectoryName(currentExePath) ?? string.Empty;
-            var currentExeName = Path.GetFileName(currentExePath);
-            var backupPath = Path.Combine(currentExeDir, $"{currentExeName}.old");
-
-            try
+            if (result == PendingUpdateApplyResult.Applied)
             {
-                // 1. 如果已存在旧备份，尝试删除
-                if (File.Exists(backupPath))
-                {
-                    try { File.Delete(backupPath); } catch { }
-                }
-
-                // 2. 重命名当前 exe 为 .old（运行中的程序可以被重命名）
-                File.Move(currentExePath, backupPath);
-
-                // 3. 复制新版本为正式文件名
-                File.Copy(updateFilePath, currentExePath, true);
-
-                // 4. 验证复制结果
-                var copiedSize = new FileInfo(currentExePath).Length;
-                if (copiedSize != updateFileSize)
-                {
-                    throw new IOException($"文件大小不匹配: 期望 {updateFileSize}, 实际 {copiedSize}");
-                }
-
-                // 5. 清理更新标记和文件
+                // 新版本已经在跑了，把设置里的“待安装”状态清掉
                 _settingsService.Settings.HasPendingUpdate = false;
+                _settingsService.Settings.DownloadedVersion = string.Empty;
+                _settingsService.Settings.UpdateFilePath = string.Empty;
                 _settingsService.SaveSettings();
-                try { File.Delete(updateFilePath); } catch { }
-                // 删除 update.pending 标记文件，防止启动时重复更新
-                try
-                {
-                    var flagFile = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                        "ParentControl", "Updates", "update.pending");
-                    if (File.Exists(flagFile)) File.Delete(flagFile);
-                }
-                catch { }
-
-                // 6. 延迟启动新版本（等待当前进程退出释放 Mutex）
-                var psi = new ProcessStartInfo
-                {
-                    FileName = "cmd.exe",
-                    Arguments = $"/C timeout /t 3 /nobreak >nul && start \"\" \"{currentExePath}\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                Process.Start(psi);
-
-                // 7. 后台清理旧文件
-                CleanupOldFileDelayed(backupPath);
-            }
-            catch (IOException)
-            {
-                // 文件被占用，标记为下次启动时更新
-                System.Diagnostics.Debug.WriteLine("File in use, update will be applied on next startup");
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // 权限不足
-                System.Diagnostics.Debug.WriteLine("Access denied, update will be applied on next startup");
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Failed to apply pending update: {ex.Message}");
+            // 安装失败不拦着退出：更新包和标记都还在，下次启动再试
+            try
+            {
+                File.AppendAllText(GetClientLogFilePath(),
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [Error] 退出时安装更新失败：{ex.Message}{Environment.NewLine}");
+            }
+            catch
+            {
+                // 日志写不进去就算了
+            }
         }
     }
 
     /// <summary>
-    /// 延迟清理旧文件
+    /// 客户端日志文件路径（和 Program 里的同一个位置）
     /// </summary>
-    private void CleanupOldFileDelayed(string oldFilePath)
+    private static string GetClientLogFilePath()
     {
-        try
+        var logDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "ParentControl",
+            "logs");
+        if (!Directory.Exists(logDir))
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "cmd.exe",
-                Arguments = $"/C timeout /t 3 /nobreak >nul && del \"{oldFilePath}\" /F /Q",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden
-            };
-            Process.Start(psi);
+            Directory.CreateDirectory(logDir);
         }
-        catch { }
+        return Path.Combine(logDir, $"parentcontrol-{DateTime.Now:yyyyMMdd}.log");
     }
+
 
     private void OnResetLimitClick(object? sender, EventArgs e)
     {

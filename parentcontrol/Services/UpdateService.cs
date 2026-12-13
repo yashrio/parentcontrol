@@ -10,15 +10,36 @@ using parentcontrol.Models;
 namespace parentcontrol.Services;
 
 /// <summary>
+/// 已下载、等待电脑下次启动时安装的更新。
+/// </summary>
+public sealed record PendingUpdateInfo(
+    string Version,
+    string FilePath,
+    string? FileHash,
+    long FileSize);
+
+/// <summary>
 /// 更新服务 - 处理版本检查、下载和应用更新
 /// </summary>
 public class UpdateService
 {
     private readonly ILogger<UpdateService>? _logger;
     private readonly HttpClient _httpClient;
+    private readonly string _updatesDirectory;
+    private readonly string _flagFilePath;
     private string _updateServerUrl = string.Empty;
     private string _downloadedFilePath = string.Empty;
     private string _backupFilePath = string.Empty;
+
+    /// <summary>
+    /// 最近一次检查更新失败的原因；检查成功后清空。
+    /// </summary>
+    public string? LastCheckError { get; private set; }
+
+    /// <summary>
+    /// 最近一次后台下载失败的原因；下载成功后清空。
+    /// </summary>
+    public string? LastDownloadError { get; private set; }
 
     /// <summary>
     /// 共享更新目录路径（parentcontrol 和 SysMonitorPct 都可以访问）
@@ -82,9 +103,67 @@ public class UpdateService
         return null;
     }
 
-    public UpdateService(ILogger<UpdateService>? logger = null)
+    /// <summary>
+    /// 当前已下载、等待安装的更新；没有或更新包已丢失时返回 null。
+    /// </summary>
+    public PendingUpdateInfo? GetPendingUpdate()
+    {
+        var pending = ReadPendingUpdate(_flagFilePath);
+        return pending is not null && File.Exists(pending.FilePath) ? pending : null;
+    }
+
+    /// <summary>
+    /// 读取标记文件。标记文件损坏或缺少更新包路径时返回 null；不检查更新包是否存在。
+    /// </summary>
+    public static PendingUpdateInfo? ReadPendingUpdate(string flagFilePath)
+    {
+        try
+        {
+            if (!File.Exists(flagFilePath))
+            {
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(flagFilePath));
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("updateFilePath", out var pathProp))
+            {
+                return null;
+            }
+
+            var updateFilePath = pathProp.GetString();
+            if (string.IsNullOrWhiteSpace(updateFilePath))
+            {
+                return null;
+            }
+
+            return new PendingUpdateInfo(
+                Version: root.TryGetProperty("version", out var versionProp) ? versionProp.GetString() ?? string.Empty : string.Empty,
+                FilePath: updateFilePath,
+                FileHash: root.TryGetProperty("fileHash", out var hashProp) ? hashProp.GetString() : null,
+                FileSize: root.TryGetProperty("fileSize", out var sizeProp) && sizeProp.ValueKind == JsonValueKind.Number ? sizeProp.GetInt64() : 0);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 计算文件的 SHA256（小写十六进制）。
+    /// </summary>
+    public static string ComputeSha256(string path)
+    {
+        using var sha256 = SHA256.Create();
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(sha256.ComputeHash(stream)).ToLowerInvariant();
+    }
+
+    public UpdateService(ILogger<UpdateService>? logger = null, string? updatesDirectory = null)
     {
         _logger = logger;
+        _updatesDirectory = updatesDirectory ?? SharedUpdateDirectory;
+        _flagFilePath = Path.Combine(_updatesDirectory, "update.pending");
 
         // 创建 HttpClientHandler，禁用自动解压缩
         var handler = new HttpClientHandler
@@ -97,25 +176,21 @@ public class UpdateService
             Timeout = TimeSpan.FromMinutes(10)
         };
 
-        // 确保共享更新目录存在
-        EnsureSharedUpdateDirectory();
+        // 确保更新目录存在
+        EnsureDirectory(_updatesDirectory);
     }
 
-    /// <summary>
-    /// 确保共享更新目录存在
-    /// </summary>
-    private static void EnsureSharedUpdateDirectory()
+    private static void EnsureDirectory(string directory)
     {
         try
         {
-            if (!Directory.Exists(SharedUpdateDirectory))
+            if (!Directory.Exists(directory))
             {
-                Directory.CreateDirectory(SharedUpdateDirectory);
+                Directory.CreateDirectory(directory);
             }
         }
         catch (Exception ex)
         {
-            // 记录到系统事件日志
             System.Diagnostics.Debug.WriteLine($"Failed to create update directory: {ex.Message}");
         }
     }
@@ -160,7 +235,9 @@ public class UpdateService
 
             if (!response.IsSuccessStatusCode)
             {
-                _logger?.LogWarning("Failed to check for updates: HTTP {StatusCode}", response.StatusCode);
+                var statusError = $"服务器返回 HTTP {(int)response.StatusCode}";
+                _logger?.LogWarning("Failed to check for updates: {Error}", statusError);
+                LastCheckError = statusError;
                 return null;
             }
 
@@ -178,7 +255,9 @@ public class UpdateService
 
                 if (versionInfo == null)
                 {
-                    _logger?.LogWarning("Failed to parse version info");
+                    const string parseError = "服务器返回的版本信息无法解析";
+                    _logger?.LogWarning("{Error}", parseError);
+                    LastCheckError = parseError;
                     return null;
                 }
 
@@ -187,6 +266,7 @@ public class UpdateService
                 {
                     _logger?.LogInformation("No update available. Current: {Current}, Latest: {Latest}",
                         CurrentVersionString, versionInfo.Version);
+                    LastCheckError = null;
                     return null;
                 }
 
@@ -200,14 +280,19 @@ public class UpdateService
                 }
 
                 _logger?.LogInformation("Update available: {Version}", versionInfo.Version);
+                LastCheckError = null;
                 return versionInfo;
             }
 
+            const string formatError = "服务器返回的版本信息格式不正确";
+            _logger?.LogWarning("{Error}", formatError);
+            LastCheckError = formatError;
             return null;
         }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Error checking for updates");
+            LastCheckError = ex.Message;
             return null;
         }
     }
@@ -297,7 +382,8 @@ public class UpdateService
     }
 
     /// <summary>
-    /// 静默下载更新到共享目录（供 SysMonitorPct 后续安装）
+    /// 静默下载更新，电脑下次启动时安装。
+    /// 同一版本已经下载并通过校验时直接复用，不重复下载。
     /// </summary>
     /// <param name="versionInfo">版本信息</param>
     /// <returns>下载成功返回文件路径，失败返回 null</returns>
@@ -305,70 +391,72 @@ public class UpdateService
     {
         try
         {
-            _logger?.LogInformation("Silent downloading update {Version} to shared directory", versionInfo.Version);
+            _logger?.LogInformation("Silent downloading update {Version}", versionInfo.Version);
 
-            // 确保共享目录存在
-            EnsureSharedUpdateDirectory();
+            EnsureDirectory(_updatesDirectory);
 
-            // 清理之前的下载
-            CleanupSharedUpdateDirectory();
+            var downloadPath = Path.Combine(_updatesDirectory, $"ParentControl-{versionInfo.Version}.exe");
 
-            // 下载文件路径（共享目录）
-            var fileName = $"ParentControl-{versionInfo.Version}.exe";
-            var downloadPath = Path.Combine(SharedUpdateDirectory, fileName);
-            var flagFilePath = Path.Combine(SharedUpdateDirectory, "update.pending");
+            // 已经下载过同一版本并且文件完好：直接复用
+            var pending = ReadPendingUpdate(_flagFilePath);
+            if (pending is not null &&
+                string.Equals(pending.Version, versionInfo.Version, StringComparison.OrdinalIgnoreCase) &&
+                IsFileVerified(downloadPath, versionInfo, out _))
+            {
+                _logger?.LogInformation("Update {Version} was already downloaded, reusing {Path}",
+                    versionInfo.Version, downloadPath);
+                LastDownloadError = null;
+                return downloadPath;
+            }
 
+            // 先下载到临时文件，校验通过后才占用正式文件名
+            var temporaryPath = downloadPath + ".part";
             var downloadUrl = $"{_updateServerUrl}/api/update/download";
 
-            // 禁用自动解压缩
+            // 禁用自动解压缩，保证下载到的字节数与发布的文件一致
             using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
             request.Headers.Add("Accept-Encoding", "identity");
 
             using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             if (!response.IsSuccessStatusCode)
             {
-                _logger?.LogError("Failed to download update: HTTP {StatusCode}", response.StatusCode);
+                var statusError = $"服务器返回 HTTP {(int)response.StatusCode}";
+                _logger?.LogError("Failed to download update: {Error}", statusError);
+                LastDownloadError = statusError;
                 return null;
             }
 
-            using var contentStream = await response.Content.ReadAsStreamAsync();
-            using var fileStream = new FileStream(downloadPath, FileMode.Create, FileAccess.Write, FileShare.None);
-
-            var buffer = new byte[8192];
-            int bytesRead;
-
-            while ((bytesRead = await contentStream.ReadAsync(buffer.AsMemory(0, buffer.Length))) > 0)
+            using (var contentStream = await response.Content.ReadAsStreamAsync())
+            using (var fileStream = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
-                await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead));
-            }
+                var buffer = new byte[81920];
+                int bytesRead;
 
-            // 确保所有数据写入磁盘
-            await fileStream.FlushAsync();
-            fileStream.Close();
-
-            // 验证文件大小
-            var actualSize = new FileInfo(downloadPath).Length;
-            if (versionInfo.FileSize > 0 && actualSize != versionInfo.FileSize)
-            {
-                _logger?.LogError("Downloaded file size mismatch. Expected: {Expected}, Actual: {Actual}",
-                    versionInfo.FileSize, actualSize);
-                File.Delete(downloadPath);
-                return null;
-            }
-
-            // 验证哈希
-            if (!string.IsNullOrEmpty(versionInfo.FileHash))
-            {
-                using var sha256 = SHA256.Create();
-                using var stream = File.OpenRead(downloadPath);
-                var hash = await sha256.ComputeHashAsync(stream);
-                var hashString = Convert.ToHexString(hash).ToLowerInvariant();
-
-                if (hashString != versionInfo.FileHash.ToLowerInvariant())
+                while ((bytesRead = await contentStream.ReadAsync(buffer.AsMemory(0, buffer.Length))) > 0)
                 {
-                    _logger?.LogError("Hash verification failed");
-                    File.Delete(downloadPath);
-                    return null;
+                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead));
+                }
+
+                // 确保所有数据写入磁盘
+                await fileStream.FlushAsync();
+            }
+
+            if (!IsFileVerified(temporaryPath, versionInfo, out var verificationProblem))
+            {
+                _logger?.LogError("Downloaded update is not valid: {Problem}", verificationProblem);
+                LastDownloadError = verificationProblem;
+                TryDeleteFile(temporaryPath);
+                return null;
+            }
+
+            File.Move(temporaryPath, downloadPath, overwrite: true);
+
+            // 清掉其它版本留下的更新包
+            foreach (var staleFile in Directory.GetFiles(_updatesDirectory, "ParentControl-*.exe"))
+            {
+                if (!string.Equals(staleFile, downloadPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteFile(staleFile);
                 }
             }
 
@@ -377,49 +465,72 @@ public class UpdateService
             {
                 version = versionInfo.Version,
                 updateFilePath = downloadPath,
+                fileHash = versionInfo.FileHash ?? string.Empty,
+                fileSize = new FileInfo(downloadPath).Length,
                 targetExeName = "parentcontrol.exe",
                 downloadTime = DateTime.Now,
                 verified = true
             };
 
             var flagJson = JsonSerializer.Serialize(flagData, new JsonSerializerOptions { WriteIndented = true });
-            await File.WriteAllTextAsync(flagFilePath, flagJson);
+            await File.WriteAllTextAsync(_flagFilePath, flagJson);
 
+            LastDownloadError = null;
             _logger?.LogInformation("Update silently downloaded and verified: {Path}", downloadPath);
             return downloadPath;
         }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Error during silent download");
+            LastDownloadError = ex.Message;
             return null;
         }
     }
 
     /// <summary>
-    /// 清理共享更新目录中的旧文件
+    /// 下载的文件是否与发布的信息一致（大小、哈希）。
     /// </summary>
-    private static void CleanupSharedUpdateDirectory()
+    private static bool IsFileVerified(string path, VersionInfo versionInfo, out string problem)
+    {
+        problem = string.Empty;
+        if (!File.Exists(path))
+        {
+            problem = "文件不存在";
+            return false;
+        }
+
+        var actualSize = new FileInfo(path).Length;
+        if (versionInfo.FileSize > 0 && actualSize != versionInfo.FileSize)
+        {
+            problem = $"文件大小不符（应为 {versionInfo.FileSize}，实际 {actualSize}）";
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(versionInfo.FileHash))
+        {
+            var actualHash = ComputeSha256(path);
+            if (!string.Equals(actualHash, versionInfo.FileHash.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                problem = "文件校验值不符";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void TryDeleteFile(string path)
     {
         try
         {
-            if (!Directory.Exists(SharedUpdateDirectory))
-                return;
-
-            // 删除所有 exe 文件和 pending 标记
-            foreach (var file in Directory.GetFiles(SharedUpdateDirectory, "*.exe"))
+            if (File.Exists(path))
             {
-                try { File.Delete(file); } catch { }
-            }
-
-            var flagFile = Path.Combine(SharedUpdateDirectory, "update.pending");
-            if (File.Exists(flagFile))
-            {
-                try { File.Delete(flagFile); } catch { }
+                File.Delete(path);
             }
         }
-        catch (Exception ex)
+        catch
         {
-            System.Diagnostics.Debug.WriteLine($"Failed to cleanup shared update directory: {ex.Message}");
+            // 清理失败不影响主流程
         }
     }
 

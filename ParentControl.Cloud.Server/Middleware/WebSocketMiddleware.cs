@@ -13,12 +13,22 @@ namespace ParentControl.Cloud.Server.Middleware;
 /// </summary>
 public class WebSocketMiddleware
 {
+    /// <summary>
+    /// 超过这个长度的消息不把内容写进日志。
+    /// </summary>
+    private const int LargeMessageLogThreshold = 2048;
+
     private readonly RequestDelegate _next;
+    private readonly WebAuthService _webAuthService;
     private readonly ILogger<WebSocketMiddleware> _logger;
 
-    public WebSocketMiddleware(RequestDelegate next, ILogger<WebSocketMiddleware> logger)
+    public WebSocketMiddleware(
+        RequestDelegate next,
+        WebAuthService webAuthService,
+        ILogger<WebSocketMiddleware> logger)
     {
         _next = next;
+        _webAuthService = webAuthService;
         _logger = logger;
     }
 
@@ -48,11 +58,25 @@ public class WebSocketMiddleware
             return;
         }
 
+        // 网页控制台必须带有效的登录令牌；电脑端连接不带，只能上报数据，不能发指令。
+        var isWebClient = string.Equals(
+            context.Request.Query["client"].ToString(), "web", StringComparison.OrdinalIgnoreCase);
+        var sessionToken = context.Request.Query["auth"].ToString();
+        var isAuthenticated = _webAuthService.TryGetSession(sessionToken, out _);
+        if ((isWebClient || !string.IsNullOrEmpty(sessionToken)) && !isAuthenticated)
+        {
+            _logger.LogWarning($"Rejected web console connection without a valid login: {deviceId}");
+            context.Response.StatusCode = 401;
+            await context.Response.WriteAsync("Unauthorized: web login required");
+            return;
+        }
+
         // 接受 WebSocket 连接
         using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
         var connectionId = Guid.NewGuid().ToString();
 
-        _logger.LogInformation($"WebSocket connection established: {connectionId} for device: {deviceId}");
+        _logger.LogInformation(
+            $"WebSocket connection established: {connectionId} for device: {deviceId}, authenticated: {isAuthenticated}");
 
         // 添加连接到管理器
         connectionManager.AddConnection(connectionId, webSocket);
@@ -65,6 +89,7 @@ public class WebSocketMiddleware
                 webSocket,
                 connectionId,
                 deviceId,
+                isAuthenticated,
                 connectionManager,
                 deviceManager);
         }
@@ -88,6 +113,7 @@ public class WebSocketMiddleware
         WebSocket webSocket,
         string connectionId,
         string deviceId,
+        bool isAuthenticated,
         ConnectionManager connectionManager,
         DeviceManager deviceManager)
     {
@@ -121,12 +147,16 @@ public class WebSocketMiddleware
                     var messageBytes = ms.ToArray();
                     var messageJson = Encoding.UTF8.GetString(messageBytes);
 
-                    _logger.LogDebug($"Received message from {deviceId}: {messageJson}");
+                    // 截图之类的大消息只记长度，不把内容写进日志。
+                    _logger.LogDebug(messageJson.Length > LargeMessageLogThreshold
+                        ? $"Received message from {deviceId}: {messageJson.Length} chars"
+                        : $"Received message from {deviceId}: {messageJson}");
 
                     // 处理消息
                     await ProcessMessage(
                         messageJson,
                         deviceId,
+                        isAuthenticated,
                         webSocket,
                         deviceManager,
                         connectionManager);
@@ -159,6 +189,7 @@ public class WebSocketMiddleware
     private async Task ProcessMessage(
         string messageJson,
         string deviceId,
+        bool isAuthenticated,
         WebSocket webSocket,
         DeviceManager deviceManager,
         ConnectionManager connectionManager)
@@ -196,12 +227,20 @@ public class WebSocketMiddleware
                         // 结果回给发出指令的请求方。旧版客户端把结果回给目标设备自己，这种情况不回发。
                         if (!string.Equals(responseMessage.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
                         {
-                            await ForwardResponseToRequester(responseMessage, deviceId, connectionManager);
+                            await ForwardToRequester(
+                                responseMessage, responseMessage.DeviceId, deviceId, connectionManager, "response");
                         }
                     }
                     break;
 
                 case MessageType.Command:
+                    // 指令只能来自已登录的网页；电脑端连接和未登录的连接都没有这个权限。
+                    if (!isAuthenticated)
+                    {
+                        LogRejectedCommand(deviceId, message.Type);
+                        break;
+                    }
+
                     _logger.LogInformation($"Command message received from {deviceId}, forwarding to device");
                     var commandMessage = JsonSerializer.Deserialize<CommandMessage>(messageJson, _jsonOptions);
                     if (commandMessage != null)
@@ -212,6 +251,12 @@ public class WebSocketMiddleware
                     break;
 
                 case MessageType.Config:
+                    if (!isAuthenticated)
+                    {
+                        LogRejectedCommand(deviceId, message.Type);
+                        break;
+                    }
+
                     _logger.LogInformation($"Config message received from {deviceId}, forwarding to device");
                     var configMessage = JsonSerializer.Deserialize<ConfigMessage>(messageJson, _jsonOptions);
                     if (configMessage != null)
@@ -225,7 +270,20 @@ public class WebSocketMiddleware
                     var queryHistoryMessage = JsonSerializer.Deserialize<QueryHistoryResponse>(messageJson, _jsonOptions);
                     if (queryHistoryMessage != null)
                     {
-                        await ForwardQueryHistoryResponse(queryHistoryMessage, deviceId, connectionManager, deviceManager);
+                        await ForwardToRequester(
+                            queryHistoryMessage, queryHistoryMessage.DeviceId, deviceId, connectionManager, "query history response");
+                    }
+                    break;
+
+                case MessageType.ScreenFrame:
+                    var screenFrame = JsonSerializer.Deserialize<ScreenFrameMessage>(messageJson, _jsonOptions);
+                    if (screenFrame != null)
+                    {
+                        // 画面只转给请求方，内容不进日志。
+                        _logger.LogInformation(
+                            $"Screen frame from {deviceId} for {screenFrame.DeviceId}: {screenFrame.Width}x{screenFrame.Height}");
+                        await ForwardToRequester(
+                            screenFrame, screenFrame.DeviceId, deviceId, connectionManager, "screen frame");
                     }
                     break;
 
@@ -239,6 +297,9 @@ public class WebSocketMiddleware
             _logger.LogError(ex, $"Error processing message from {deviceId}");
         }
     }
+
+    private void LogRejectedCommand(string deviceId, MessageType type) =>
+        _logger.LogWarning($"Rejected {type} message from a connection without web login: {deviceId}");
 
     /// <summary>
     /// 处理心跳消息
@@ -292,7 +353,6 @@ public class WebSocketMiddleware
     {
         var targetDeviceId = command.DeviceId;
         _logger.LogInformation($"Forwarding command {command.Action} to device: {targetDeviceId}");
-        _logger.LogInformation($"Command data: {JsonSerializer.Serialize(command.Data, _jsonOptions)}");
 
         // 获取目标设备的连接
         var targetSocket = connectionManager.GetDeviceConnection(targetDeviceId);
@@ -386,15 +446,17 @@ public class WebSocketMiddleware
     }
 
     /// <summary>
-    /// 把设备返回的指令结果转发给请求方
+    /// 把电脑返回的消息（指令结果、使用记录、屏幕画面）转发给请求方连接。
+    /// 消息里的 DeviceId 必须是请求方的设备 ID。
     /// </summary>
-    private async Task ForwardResponseToRequester(
-        ResponseMessage response,
+    private async Task ForwardToRequester<TMessage>(
+        TMessage message,
+        string targetDeviceId,
         string senderDeviceId,
-        ConnectionManager connectionManager)
+        ConnectionManager connectionManager,
+        string description) where TMessage : Message
     {
-        var targetDeviceId = response.DeviceId;
-        _logger.LogInformation($"Response from {senderDeviceId}, forwarding to: {targetDeviceId}");
+        _logger.LogInformation($"Forwarding {description} from {senderDeviceId} to: {targetDeviceId}");
 
         var targetSocket = connectionManager.GetDeviceConnection(targetDeviceId);
         if (targetSocket == null)
@@ -411,7 +473,7 @@ public class WebSocketMiddleware
 
         try
         {
-            var messageJson = JsonSerializer.Serialize(response, _jsonOptions);
+            var messageJson = JsonSerializer.Serialize(message, message.GetType(), _jsonOptions);
             var messageBytes = Encoding.UTF8.GetBytes(messageJson);
 
             await targetSocket.SendAsync(
@@ -420,11 +482,11 @@ public class WebSocketMiddleware
                 true,
                 CancellationToken.None);
 
-            _logger.LogInformation($"Response forwarded successfully to {targetDeviceId}");
+            _logger.LogInformation($"{description} forwarded successfully to {targetDeviceId}");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, $"Failed to forward response to {targetDeviceId}");
+            _logger.LogError(ex, $"Failed to forward {description} to {targetDeviceId}");
         }
     }
 
@@ -438,7 +500,6 @@ public class WebSocketMiddleware
     {
         var targetDeviceId = config.DeviceId;
         _logger.LogInformation($"Forwarding config to device: {targetDeviceId}");
-        _logger.LogInformation($"Config data: {JsonSerializer.Serialize(config.Data, _jsonOptions)}");
 
         // 获取目标设备的连接
         var targetSocket = connectionManager.GetDeviceConnection(targetDeviceId);
@@ -470,52 +531,6 @@ public class WebSocketMiddleware
         catch (Exception ex)
         {
             _logger.LogError(ex, $"Failed to forward config to {targetDeviceId}");
-        }
-    }
-
-    /// <summary>
-    /// 转发历史查询响应消息到请求设备（H5）
-    /// </summary>
-    private async Task ForwardQueryHistoryResponse(
-        QueryHistoryResponse response,
-        string senderDeviceId,
-        ConnectionManager connectionManager,
-        DeviceManager deviceManager)
-    {
-        // 响应中的 DeviceId 应该是请求者（H5）的 deviceId
-        var targetDeviceId = response.DeviceId;
-        _logger.LogInformation($"QueryHistory response from {senderDeviceId}, forwarding to: {targetDeviceId}");
-
-        // 获取目标设备（H5）的连接
-        var targetSocket = connectionManager.GetDeviceConnection(targetDeviceId);
-        if (targetSocket == null)
-        {
-            _logger.LogWarning($"Target H5 device not connected: {targetDeviceId}");
-            return;
-        }
-
-        if (targetSocket.State != WebSocketState.Open)
-        {
-            _logger.LogWarning($"Target H5 device socket not open: {targetDeviceId}, state: {targetSocket.State}");
-            return;
-        }
-
-        try
-        {
-            var messageJson = JsonSerializer.Serialize(response, _jsonOptions);
-            var messageBytes = Encoding.UTF8.GetBytes(messageJson);
-
-            await targetSocket.SendAsync(
-                new ArraySegment<byte>(messageBytes),
-                WebSocketMessageType.Text,
-                true,
-                CancellationToken.None);
-
-            _logger.LogInformation($"QueryHistory response forwarded successfully to {targetDeviceId}");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, $"Failed to forward QueryHistory response to {targetDeviceId}");
         }
     }
 }

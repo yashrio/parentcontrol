@@ -26,11 +26,16 @@ public class FileLoggerProvider : ILoggerProvider
 /// <summary>
 /// 文件日志器
 /// </summary>
-public class FileLogger : ILogger
-{
-    private readonly string _logFile;
-    private readonly string _categoryName;
-    private readonly object _lock;
+    public class FileLogger : ILogger
+    {
+        /// <summary>
+        /// 单条日志的最大长度。防止截图之类的大内容把日志文件撑大。
+        /// </summary>
+        private const int MaxEntryLength = 4000;
+
+        private readonly string _logFile;
+        private readonly string _categoryName;
+        private readonly object _lock;
 
     public FileLogger(string logFile, string categoryName, object lockObj)
     {
@@ -53,6 +58,11 @@ public class FileLogger : ILogger
         if (exception != null)
         {
             logEntry += Environment.NewLine + exception.ToString();
+        }
+
+        if (logEntry.Length > MaxEntryLength)
+        {
+            logEntry = $"{logEntry[..MaxEntryLength]}…（日志过长，已截断，原长 {logEntry.Length} 字符）";
         }
 
         lock (_lock)

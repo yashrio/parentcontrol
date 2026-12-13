@@ -27,6 +27,7 @@ public class SettingsForm : Form
     private CheckBox chkEnableDailyLimit = null!;
     private CheckBox chkEnableTimeSlotLimit = null!;
     private CheckBox chkEnableAppBlocking = null!;
+    private CheckBox chkAllowRemoteScreenView = null!;
     private NumericUpDown numMonitorInterval = null!;
     private TextBox txtNewPassword = null!;
     private TextBox txtConfirmPassword = null!;
@@ -385,9 +386,17 @@ public class SettingsForm : Form
         {
             Text = "",
             Location = new Point(150, 430),
-            Size = new Size(300, 20),
+            Size = new Size(230, 20),
             ForeColor = Color.Blue,
             Name = "lblCurrentScenario"
+        };
+
+        chkAllowRemoteScreenView = new CheckBox
+        {
+            Text = "允许从网页查看屏幕",
+            Location = new Point(390, 429),
+            Size = new Size(160, 20),
+            AutoSize = false
         };
 
         tabGeneral.Controls.AddRange(new Control[]
@@ -400,7 +409,7 @@ public class SettingsForm : Form
             lblIdleTimeout, numIdleTimeoutSeconds, lblIdleTimeoutHint,
             lblPassword, txtNewPassword, lblConfirm, txtConfirmPassword, btnChangePassword,
             lblCurrentStatus, lblStatus, lblRemainingText, lblRemaining,
-            btnScenarioTemplates, lblCurrentScenario
+            btnScenarioTemplates, lblCurrentScenario, chkAllowRemoteScreenView
         });
     }
 
@@ -870,6 +879,7 @@ public class SettingsForm : Form
         numWarningSeconds.Value = SettingsNormalizer.ClampWarningSeconds(settings.TimeLimitWarningSeconds);
         numActionDelaySeconds.Value = SettingsNormalizer.ClampActionDelaySeconds(settings.TimeLimitActionDelaySeconds);
         numIdleTimeoutSeconds.Value = SettingsNormalizer.ClampIdleTimeoutSeconds(settings.IdleTimeoutSeconds);
+        chkAllowRemoteScreenView.Checked = settings.AllowRemoteScreenView;
 
         // 加载时间段
         lstTimeSlots.Items.Clear();
@@ -1217,6 +1227,7 @@ public class SettingsForm : Form
         _settingsService.Settings.TimeLimitWarningSeconds = (int)numWarningSeconds.Value;
         _settingsService.Settings.TimeLimitActionDelaySeconds = (int)numActionDelaySeconds.Value;
         _settingsService.Settings.IdleTimeoutSeconds = (int)numIdleTimeoutSeconds.Value;
+        _settingsService.Settings.AllowRemoteScreenView = chkAllowRemoteScreenView.Checked;
         _settingsService.Settings.EnableScheduledShutdown = chkEnableScheduledShutdown.Checked;
         _settingsService.Settings.ScheduledShutdownGraceSeconds = (int)numScheduledShutdownGraceSeconds.Value;
         _settingsService.Settings.AutoCheckUpdate = chkAutoCheckUpdate.Checked;

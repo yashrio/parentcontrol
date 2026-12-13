@@ -156,6 +156,12 @@ public class AppSettings
     /// 定时关机宽限时间（秒），0表示立即关机
     /// </summary>
     public int ScheduledShutdownGraceSeconds { get; set; } = 60;
+
+    // 远程查看屏幕设置
+    /// <summary>
+    /// 是否允许从网页查看这台电脑的屏幕。只能在电脑上修改，远程配置不会覆盖它。
+    /// </summary>
+    public bool AllowRemoteScreenView { get; set; } = true;
 }
 
 /// <summary>

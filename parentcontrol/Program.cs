@@ -12,127 +12,26 @@ internal static class Program
     private static System.Threading.Mutex? _mutex;
 
     /// <summary>
-    /// 尝试在启动前应用待安装的更新
+    /// 启动前应用已下载好的更新：成功后当前进程直接退出，由新版本接着运行。
     /// </summary>
     private static void TryApplyPendingUpdateAtStartup()
     {
         try
         {
-            var sharedUpdateDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                "ParentControl", "Updates");
-            var flagFilePath = Path.Combine(sharedUpdateDir, "update.pending");
-
-            if (!File.Exists(flagFilePath))
-                return;
-
-            // 读取更新信息
-            string? updateFilePath = null;
-            string? targetVersion = null;
-            try
+            using var loggerFactory = LoggerFactory.Create(builder =>
             {
-                var json = File.ReadAllText(flagFilePath);
-                using var doc = System.Text.Json.JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("updateFilePath", out var pathProp))
-                    updateFilePath = pathProp.GetString();
-                if (doc.RootElement.TryGetProperty("version", out var versionProp))
-                    targetVersion = versionProp.GetString();
-            }
-            catch { return; }
+                builder.AddProvider(new FileLoggerProvider(GetLogFilePath()));
+                builder.SetMinimumLevel(LogLevel.Information);
+            });
+            var logger = loggerFactory.CreateLogger<PendingUpdateApplier>();
 
-            if (string.IsNullOrEmpty(updateFilePath) || !File.Exists(updateFilePath))
+            var applier = new PendingUpdateApplier(
+                log: message => logger.LogInformation("{UpdateMessage}", message));
+            var result = applier.TryApply(out var detail);
+
+            if (result == PendingUpdateApplyResult.Applied)
             {
-                // 清理无效的标记文件
-                try { File.Delete(flagFilePath); } catch { }
-                return;
-            }
-
-            // 获取当前 exe 路径
-            var currentExePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
-            if (string.IsNullOrEmpty(currentExePath))
-                return;
-
-            // 尝试替换文件（使用重命名方案，因为运行中的exe无法直接删除）
-            string? backupPath = null;
-            try
-            {
-                var currentExeDir = Path.GetDirectoryName(currentExePath) ?? string.Empty;
-                var currentExeName = Path.GetFileName(currentExePath);
-                backupPath = Path.Combine(currentExeDir, $"{currentExeName}.old");
-                var stagedPath = Path.Combine(currentExeDir, $"{currentExeName}.new");
-                var updateFileSize = new FileInfo(updateFilePath).Length;
-
-                // 清理上次更新可能留下的中间文件
-                if (File.Exists(backupPath))
-                {
-                    try { File.Delete(backupPath); } catch { }
-                }
-                if (File.Exists(stagedPath))
-                {
-                    try { File.Delete(stagedPath); } catch { }
-                }
-
-                // 先在目标目录生成完整的新文件，避免复制中断留下半成品 exe。
-                File.Copy(updateFilePath, stagedPath, true);
-                var stagedFileInfo = new FileInfo(stagedPath);
-                if (!stagedFileInfo.Exists || stagedFileInfo.Length != updateFileSize)
-                {
-                    throw new IOException(
-                        $"Staged update size mismatch. Expected: {updateFileSize}, Actual: {stagedFileInfo.Length}");
-                }
-
-                // 1. 重命名当前运行的exe为 .old（这是Windows允许的）
-                File.Move(currentExePath, backupPath);
-
-                // 2. 只有已完成校验的新文件才能变成正式文件名
-                File.Move(stagedPath, currentExePath);
-                var newFileInfo = new FileInfo(currentExePath);
-                if (!newFileInfo.Exists || newFileInfo.Length != updateFileSize)
-                {
-                    throw new IOException("New file verification failed");
-                }
-                stagedPath = null;
-
-                // 3. 清理标记文件和更新文件
-                try
-                {
-                    File.Delete(flagFilePath);
-                    File.Delete(updateFilePath);
-                }
-                catch { }
-
-                // 4. 启动新版本
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = currentExePath,
-                    UseShellExecute = true,
-                    WorkingDirectory = currentExeDir
-                });
-
-                // 5. 延迟清理旧文件
-                TryCleanupOldFile(backupPath);
-
                 Environment.Exit(0);
-            }
-            catch (Exception ex)
-            {
-                // 更新失败，尝试回滚
-                System.Diagnostics.Debug.WriteLine($"Update failed: {ex.Message}, attempting rollback");
-
-                if (backupPath != null && File.Exists(backupPath) && !File.Exists(currentExePath))
-                {
-                    try
-                    {
-                        File.Move(backupPath, currentExePath);
-                        System.Diagnostics.Debug.WriteLine("Rollback successful");
-                    }
-                    catch (Exception rollbackEx)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"Rollback failed: {rollbackEx.Message}");
-                    }
-                }
-
-                // 继续正常启动（旧版本）
             }
         }
         catch (Exception ex)
@@ -142,24 +41,19 @@ internal static class Program
     }
 
     /// <summary>
-    /// 尝试在后台清理旧版本文件
+    /// 客户端日志文件路径（每天一个文件）
     /// </summary>
-    private static void TryCleanupOldFile(string oldFilePath)
+    private static string GetLogFilePath()
     {
-        try
+        var logDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "ParentControl",
+            "logs");
+        if (!Directory.Exists(logDir))
         {
-            // 使用 cmd 启动延迟删除（等待当前进程退出后再删除）
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "cmd.exe",
-                Arguments = $"/C timeout /t 3 /nobreak >nul && del \"{oldFilePath}\" /F /Q",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
-            };
-            System.Diagnostics.Process.Start(psi);
+            Directory.CreateDirectory(logDir);
         }
-        catch { }
+        return Path.Combine(logDir, $"parentcontrol-{DateTime.Now:yyyyMMdd}.log");
     }
 
     /// <summary>
@@ -171,13 +65,28 @@ internal static class Program
         // 首先检查是否有待安装的更新，尝试在启动前应用
         TryApplyPendingUpdateAtStartup();
 
-        // 检查是否已有实例运行
-        _mutex = new System.Threading.Mutex(true, MutexName, out bool createdNew);
-
-        if (!createdNew)
+        // 检查是否已有实例运行。更新交接时（旧版本正在退出、新版本刚被启动），新进程
+        // 可能比旧进程的退出早到一点点：这里多等一会儿再放弃，免得新版本被当成重复实例
+        // 直接退出、结果谁都没在运行，用户只能重启电脑才能用上新版本。
+        var mutexWaitStarted = DateTime.UtcNow;
+        while (true)
         {
-            // 已有实例运行，直接退出
-            return;
+            _mutex = new System.Threading.Mutex(true, MutexName, out bool createdNew);
+            if (createdNew)
+            {
+                break;
+            }
+
+            _mutex.Dispose();
+
+            if ((DateTime.UtcNow - mutexWaitStarted).TotalSeconds >= 15)
+            {
+                // 等了很久还是有别的实例在运行：确实已有实例，直接退出
+                System.Diagnostics.Debug.WriteLine("Another ParentControl instance is running; exiting.");
+                return;
+            }
+
+            System.Threading.Thread.Sleep(250);
         }
         try
         {
@@ -193,21 +102,11 @@ internal static class Program
                 .Build();
 
             // 配置日志输出到文件
-            var logDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "ParentControl",
-                "logs");
-            if (!Directory.Exists(logDir))
-            {
-                Directory.CreateDirectory(logDir);
-            }
-            var logFile = Path.Combine(logDir, $"parentcontrol-{DateTime.Now:yyyyMMdd}.log");
-
             using var loggerFactory = LoggerFactory.Create(builder =>
             {
                 builder.AddConfiguration(configuration.GetSection("Logging"));
                 builder.AddConsole();
-                builder.AddProvider(new FileLoggerProvider(logFile));
+                builder.AddProvider(new FileLoggerProvider(GetLogFilePath()));
                 builder.SetMinimumLevel(LogLevel.Information);
             });
 
@@ -249,6 +148,13 @@ internal static class Program
                     {
                         try
                         {
+                            // 更新包已经装好或丢失时，设置里的“待安装”状态要跟着清掉
+                            if (settingsService.Settings.HasPendingUpdate && updateService.GetPendingUpdate() is null)
+                            {
+                                settingsService.Settings.HasPendingUpdate = false;
+                                settingsService.SaveSettings();
+                            }
+
                             var versionInfo = await updateService.CheckForUpdateAsync();
 
                             if (versionInfo != null &&

@@ -31,7 +31,11 @@ public enum MessageType
     /// <summary>
     /// 查询历史使用记录
     /// </summary>
-    QueryHistory
+    QueryHistory,
+    /// <summary>
+    /// 电脑屏幕截图。数值只能在末尾追加。
+    /// </summary>
+    ScreenFrame
 }
 
 /// <summary>
@@ -47,7 +51,15 @@ public enum RemoteActionType
     /// <summary>
     /// 启动开始菜单里的应用。数值只能在末尾追加，新旧的客户端和网页都按数值通信。
     /// </summary>
-    LaunchApp
+    LaunchApp,
+    /// <summary>
+    /// 截取电脑当前屏幕并回传给请求方。
+    /// </summary>
+    CaptureScreen,
+    /// <summary>
+    /// 强制重启电脑，不出现“应用阻止重启”的确认页面。
+    /// </summary>
+    Restart
 }
 
 /// <summary>
@@ -162,6 +174,22 @@ public class DeviceStatus
 
     // 电脑上的应用列表（开始菜单里的快捷方式），可供远程启动
     public List<InstalledAppInfo>? InstalledApps { get; set; }
+
+    /// <summary>
+    /// 电脑端支持的功能标识，例如 typedCommands、remoteLaunch、screenView。
+    /// 旧版客户端没有这个字段，网页据此隐藏它不支持的按钮。
+    /// </summary>
+    public List<string>? Capabilities { get; set; }
+
+    /// <summary>
+    /// 已下载、等待电脑下次启动时安装的版本；没有则为空。
+    /// </summary>
+    public string? PendingUpdateVersion { get; set; }
+
+    /// <summary>
+    /// 最近一次检查或下载更新失败的原因；成功后清空。
+    /// </summary>
+    public string? LastUpdateError { get; set; }
 }
 
 /// <summary>
@@ -265,6 +293,26 @@ public class QueryHistoryResponse : Message
     public string ErrorMessage { get; set; } = string.Empty;
     public DateOnly Date { get; set; }
     public DailyUsageRecord? UsageData { get; set; }
+}
+
+/// <summary>
+/// 电脑屏幕截图。DeviceId 是请求方的设备 ID，服务端按它转发给请求方。
+/// 截不到画面时电脑端改回 ResponseMessage 说明原因。
+/// </summary>
+public class ScreenFrameMessage : Message
+{
+    public string DeviceId { get; set; } = string.Empty;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequestId { get; set; }
+
+    /// <summary>
+    /// JPEG 图片的 Base64 内容
+    /// </summary>
+    public string ImageBase64 { get; set; } = string.Empty;
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public DateTime CapturedAtUtc { get; set; }
 }
 
 /// <summary>

@@ -23,6 +23,11 @@ public class RemoteControlClient : IDisposable
     private bool _isConnected;
     private bool _disposed;
 
+    /// <summary>
+    /// 超过这个长度的消息不把内容写进日志。
+    /// </summary>
+    private const int LargeMessageLogThreshold = 2048;
+
     public event EventHandler<Message>? MessageReceived;
     public event EventHandler<bool>? ConnectionStateChanged;
 
@@ -105,7 +110,7 @@ public class RemoteControlClient : IDisposable
     /// <summary>
     /// 发送消息
     /// </summary>
-    public async Task SendMessageAsync(Message message)
+    public virtual async Task SendMessageAsync(Message message)
     {
         if (_webSocket == null || _webSocket.State != WebSocketState.Open)
         {
@@ -123,7 +128,15 @@ public class RemoteControlClient : IDisposable
         options.Converters.Add(new NullableDateOnlyJsonConverter());
 
         string messageJson = JsonSerializer.Serialize(message, message.GetType(), options);
-        _logger.LogInformation($"Sending message: {messageJson}");
+        // 截图等大消息只记类型和长度，不把内容写进日志。
+        if (messageJson.Length > LargeMessageLogThreshold)
+        {
+            _logger.LogInformation($"Sending message: type={message.Type}, {messageJson.Length} chars");
+        }
+        else
+        {
+            _logger.LogInformation($"Sending message: {messageJson}");
+        }
         var messageBytes = Encoding.UTF8.GetBytes(messageJson);
 
         await _webSocket.SendAsync(
@@ -181,7 +194,14 @@ public class RemoteControlClient : IDisposable
                 var messageBytes = ms.ToArray();
                 var messageJson = Encoding.UTF8.GetString(messageBytes);
 
-                _logger.LogInformation($"[RemoteControlClient] Received raw message: {messageJson}");
+                if (messageJson.Length > LargeMessageLogThreshold)
+                {
+                    _logger.LogInformation($"[RemoteControlClient] Received message: {messageJson.Length} chars");
+                }
+                else
+                {
+                    _logger.LogInformation($"[RemoteControlClient] Received raw message: {messageJson}");
+                }
 
                 // 先解析为基类获取消息类型
                 _logger.LogInformation($"[RemoteControlClient] Parsing message type...");
@@ -207,6 +227,7 @@ public class RemoteControlClient : IDisposable
                     MessageType.Config => JsonSerializer.Deserialize<ConfigMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
                     MessageType.Response => JsonSerializer.Deserialize<ResponseMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
                     MessageType.QueryHistory => JsonSerializer.Deserialize<QueryHistoryResponse>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
+                    MessageType.ScreenFrame => JsonSerializer.Deserialize<ScreenFrameMessage>(messageJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }),
                     _ => null
                 };
 

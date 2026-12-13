@@ -20,6 +20,7 @@ public class RemoteControlService : IDisposable
     private readonly UpdateService? _updateService;
     private readonly InstalledAppCatalog _installedAppCatalog;
     private readonly RemoteLaunchService _remoteLaunchService;
+    private readonly ScreenViewService _screenViewService;
     private readonly ILogger<RemoteControlService> _logger;
     private readonly string _deviceId;
     private readonly string _token;
@@ -81,10 +82,12 @@ public class RemoteControlService : IDisposable
             onShutdown: () => ShutdownEnforcementService.Demand(
                 ShutdownEnforcementService.RemoteCommandKey,
                 "家长远程关机"),
-            onUpdateConfig: OnUpdateConfig,
+            onUpdateConfig: OnUpdateConfigAsync,
             getUsageByDate: date => _settingsService.GetUsageByDate(date),
             loggerFactory.CreateLogger<ParentControl.Client.Client.Services.CommandHandler>(),
-            launchApp: LaunchApp);
+            launchApp: LaunchApp,
+            captureScreen: CaptureScreen,
+            onRestart: () => ShutdownEnforcementService.DemandRestart("家长远程重启"));
 
         // 开始菜单应用目录与远程启动
         _installedAppCatalog = new InstalledAppCatalog();
@@ -93,6 +96,9 @@ public class RemoteControlService : IDisposable
             startInfo => System.Diagnostics.Process.Start(startInfo)?.Dispose(),
             () => _monitorService.IsSessionLocked,
             message => _logger.LogInformation("{LaunchMessage}", message));
+
+        // 远程查看屏幕：先由家长输入管理员密码取得授权，之后按请求截图
+        _screenViewService = new ScreenViewService(() => ScreenCapture.CapturePrimaryScreen());
 
         // 创建状态报告器
         _statusReporter = new StatusReporter(
@@ -327,7 +333,14 @@ public class RemoteControlService : IDisposable
                     Name = entry.Name,
                     Category = entry.Category
                 })
-                .ToList()
+                .ToList(),
+
+            // 本机支持的功能。旧版客户端没有这个字段，网页据此隐藏它不支持的按钮。
+            Capabilities = new List<string> { "typedCommands", "remoteLaunch", "screenView", "restart" },
+
+            // 更新状态：已下载、等待电脑下次启动时安装的版本，以及最近一次检查或下载失败的原因
+            PendingUpdateVersion = _updateService?.GetPendingUpdate()?.Version,
+            LastUpdateError = _updateService?.LastCheckError ?? _updateService?.LastDownloadError
         };
 
         return status;
@@ -347,6 +360,60 @@ public class RemoteControlService : IDisposable
     }
 
     /// <summary>
+    /// 截取屏幕并回传给请求方。只有已通过管理员密码验证的请求方才能拿到画面。
+    /// </summary>
+    private ParentControl.Shared.Protocol.Message CaptureScreen(string requesterDeviceId)
+    {
+        if (!_settingsService.Settings.AllowRemoteScreenView)
+        {
+            return ScreenViewRefused("电脑端已关闭屏幕查看");
+        }
+
+        if (!_screenViewService.IsAuthorized(requesterDeviceId))
+        {
+            return ScreenViewRefused("请先输入管理员密码开始查看");
+        }
+
+        if (_monitorService.IsSessionLocked)
+        {
+            return ScreenViewRefused("电脑当前处于锁屏状态，无法查看屏幕");
+        }
+
+        ScreenCaptureOutcome outcome;
+        try
+        {
+            outcome = _screenViewService.TryCapture(requesterDeviceId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to capture screen");
+            return ScreenViewRefused($"无法截取屏幕画面：{ex.Message}");
+        }
+
+        return outcome.Status switch
+        {
+            // 类型必须带上：服务端按类型转发，没带类型的消息会被当成心跳丢掉
+            ScreenCaptureStatus.Captured => new ScreenFrameMessage
+            {
+                Type = MessageType.ScreenFrame,
+                ImageBase64 = Convert.ToBase64String(outcome.Image!.Jpeg),
+                Width = outcome.Image.Width,
+                Height = outcome.Image.Height,
+                CapturedAtUtc = DateTime.UtcNow
+            },
+            ScreenCaptureStatus.TooFrequent => ScreenViewRefused("请求太频繁，请稍后再试"),
+            _ => ScreenViewRefused("请先输入管理员密码开始查看")
+        };
+    }
+
+    private static ResponseMessage ScreenViewRefused(string message) => new()
+    {
+        Type = MessageType.Response,
+        Success = false,
+        Message = message
+    };
+
+    /// <summary>
     /// 获取应用程序版本号
     /// </summary>
     private static string GetAppVersion()
@@ -357,15 +424,14 @@ public class RemoteControlService : IDisposable
     }
 
     /// <summary>
-    /// 更新配置
+    /// 更新配置。返回值会作为执行结果回给请求方；返回 null 时回通用的“已执行”。
     /// </summary>
-    private void OnUpdateConfig(object config)
+    private async Task<string?> OnUpdateConfigAsync(object config)
     {
         try
         {
-            _logger.LogInformation("Updating configuration...");
-            _logger.LogInformation($"Config data type: {config.GetType().Name}");
-            _logger.LogInformation($"Config data: {System.Text.Json.JsonSerializer.Serialize(config)}");
+            _logger.LogInformation($"Updating configuration... ({config.GetType().Name})");
+            // 指令内容可能带密码，这里只记长度，不记原文。
             bool hasAllowedTimeSlots = false;
             bool hasBlockedApps = false;
             bool hasScheduledShutdowns = false;
@@ -380,7 +446,7 @@ public class RemoteControlService : IDisposable
             if (config is System.Text.Json.JsonElement jsonElement)
             {
                 var json = jsonElement.GetRawText();
-                _logger.LogInformation($"Processing config: {json}");
+                _logger.LogInformation($"Processing config: {json.Length} chars");
 
                 // 检查是否是场景激活命令
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
@@ -410,18 +476,25 @@ public class RemoteControlService : IDisposable
                     var configType = typeProp.GetString();
                     _logger.LogInformation($"Config type: {configType}");
 
+                    // 带 type 的指令必须是已登记的类型：落到下面的“应用配置”会用一整套默认值
+                    // 覆盖这台电脑现有的限制设置。
+                    if (!TypedCommands.IsKnown(configType))
+                    {
+                        _logger.LogWarning($"Rejected unknown typed command: {configType}");
+                        throw new InvalidOperationException($"电脑端不支持该指令（{configType}），请升级电脑端客户端");
+                    }
+
                     if (configType == "resetLockState")
                     {
                         _logger.LogInformation("Detected resetLockState command");
                         _monitorService.ResetLockState();
-                        return;
+                        return null;
                     }
 
                     if (configType == "checkUpdate")
                     {
                         _logger.LogInformation("Detected checkUpdate command");
-                        TriggerRemoteUpdateCheck();
-                        return;
+                        return await CheckForUpdateRemotelyAsync();
                     }
 
                     if (configType == "changePassword")
@@ -446,7 +519,37 @@ public class RemoteControlService : IDisposable
 
                         _settingsService.SetPassword(newPassword);
                         _logger.LogInformation("Administrator password updated via remote control");
-                        return;
+                        return null;
+                    }
+
+                    if (configType == "startScreenView")
+                    {
+                        _logger.LogInformation("Detected startScreenView command");
+                        if (!_settingsService.Settings.AllowRemoteScreenView)
+                        {
+                            throw new InvalidOperationException("电脑端已关闭屏幕查看");
+                        }
+
+                        var requesterDeviceId = ReadStringProperty(doc.RootElement, "requesterDeviceId");
+                        if (!_settingsService.VerifyPassword(ReadStringProperty(doc.RootElement, "currentPassword")))
+                        {
+                            throw new InvalidOperationException("当前密码不正确");
+                        }
+
+                        if (!_screenViewService.Authorize(requesterDeviceId))
+                        {
+                            throw new InvalidOperationException("指令缺少请求方信息，无法授权");
+                        }
+
+                        _logger.LogInformation("Screen view authorized");
+                        return null;
+                    }
+
+                    if (configType == "stopScreenView")
+                    {
+                        _logger.LogInformation("Detected stopScreenView command");
+                        _screenViewService.Revoke(ReadStringProperty(doc.RootElement, "requesterDeviceId"));
+                        return null;
                     }
 
                     if (configType == "activateScenario")
@@ -458,7 +561,7 @@ public class RemoteControlService : IDisposable
                             _logger.LogInformation($"Activating scenario: {scenarioId ?? "(default)"}");
                             _settingsService.ActivateScenario(scenarioId);
                             _logger.LogInformation($"Scenario activated successfully: {(scenarioId ?? "default")}");
-                            return;
+                            return null;
                         }
                         else
                         {
@@ -482,11 +585,11 @@ public class RemoteControlService : IDisposable
                                 SettingsNormalizer.NormalizeScenario(scenario);
                                 _settingsService.AddScenario(scenario);
                                 _logger.LogInformation($"Scenario added: {scenario.Name} (ID: {scenario.Id})");
-                                return;
+                                return null;
                             }
                         }
                         _logger.LogWarning("addScenario command failed");
-                        return;
+                        return null;
                     }
 
                     // 处理更新场景命令
@@ -504,11 +607,11 @@ public class RemoteControlService : IDisposable
                                 SettingsNormalizer.NormalizeScenario(scenario);
                                 _settingsService.UpdateScenario(scenario);
                                 _logger.LogInformation($"Scenario updated: {scenario.Name} (ID: {scenario.Id})");
-                                return;
+                                return null;
                             }
                         }
                         _logger.LogWarning("updateScenario command failed");
-                        return;
+                        return null;
                     }
 
                     // 处理删除场景命令
@@ -522,12 +625,17 @@ public class RemoteControlService : IDisposable
                             {
                                 _settingsService.DeleteScenario(scenarioId);
                                 _logger.LogInformation($"Scenario deleted: {scenarioId}");
-                                return;
+                                return null;
                             }
                         }
                         _logger.LogWarning("deleteScenario command failed");
-                        return;
+                        return null;
                     }
+
+                    // 带 type 却不是已知指令：绝不能落到下面的“应用配置”，
+                    // 否则会用一整套默认值覆盖这台电脑现有的限制设置。
+                    _logger.LogWarning($"Unknown typed command: {configType}");
+                    throw new InvalidOperationException($"电脑端不支持该指令（{configType}），请升级电脑端客户端");
                 }
             }
 
@@ -541,7 +649,7 @@ public class RemoteControlService : IDisposable
             else if (config is System.Text.Json.JsonElement jsonElement2)
             {
                 // 从 JsonElement 反序列化为 AppSettings
-                _logger.LogInformation($"Config is JsonElement, raw text: {jsonElement2.GetRawText()}");
+                _logger.LogInformation($"Config is JsonElement, {jsonElement2.GetRawText().Length} chars");
                 newSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(jsonElement2.GetRawText(), new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true
@@ -564,7 +672,7 @@ public class RemoteControlService : IDisposable
                 {
                     PropertyNamingPolicy = JsonNamingPolicy.CamelCase
                 });
-                _logger.LogInformation($"Serialized config to JSON: {json}");
+                _logger.LogInformation($"Serialized config to JSON: {json.Length} chars");
                 newSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json, new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true
@@ -649,48 +757,115 @@ public class RemoteControlService : IDisposable
             {
                 _logger.LogWarning("Failed to deserialize config data");
             }
+
+            return null;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to update configuration");
+            // 继续向上抛：上层会把失败原因回给请求方，而不是回“已执行”。
+            throw;
         }
     }
 
-    private void TriggerRemoteUpdateCheck()
+    /// <summary>
+    /// 家长在网页上点了“立即检查更新”：当场检查，并把真实结果回给网页。
+    /// 需要下载时在后台进行，不拖延回复。
+    /// </summary>
+    private async Task<string> CheckForUpdateRemotelyAsync()
     {
         if (_updateService == null)
         {
-            _logger.LogWarning("UpdateService is not available for remote update check");
-            return;
+            return "这台电脑的客户端没有启用更新服务";
         }
 
-        _ = Task.Run(async () =>
+        SyncPendingUpdateSettings();
+        var versionInfo = await _updateService.CheckForUpdateAsync();
+        _settingsService.Settings.LastUpdateCheck = DateTime.Now;
+
+        if (versionInfo == null)
         {
-            try
-            {
-                var versionInfo = await _updateService.CheckForUpdateAsync();
-                _settingsService.Settings.LastUpdateCheck = DateTime.Now;
+            var message = string.IsNullOrEmpty(_updateService.LastCheckError)
+                ? $"已是最新版本（当前 {UpdateService.CurrentVersionString}）"
+                : $"检查更新失败：{_updateService.LastCheckError}";
+            _settingsService.SaveSettings();
+            return message;
+        }
 
-                if (versionInfo != null &&
-                    versionInfo.Version != _settingsService.Settings.SkippedVersion)
-                {
-                    var downloadedPath = await _updateService.DownloadUpdateSilentAsync(versionInfo);
-                    if (!string.IsNullOrEmpty(downloadedPath))
-                    {
-                        _settingsService.Settings.HasPendingUpdate = true;
-                        _settingsService.Settings.DownloadedVersion = versionInfo.Version;
-                        _settingsService.Settings.UpdateFilePath = downloadedPath;
-                    }
-                }
+        if (versionInfo.Version == _settingsService.Settings.SkippedVersion)
+        {
+            _settingsService.SaveSettings();
+            return $"发现新版本 {versionInfo.Version}，但之前已选择跳过";
+        }
 
-                _settingsService.SaveSettings();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Remote update check failed");
-            }
-        });
+        var pending = _updateService.GetPendingUpdate();
+        if (pending is not null &&
+            string.Equals(pending.Version, versionInfo.Version, StringComparison.OrdinalIgnoreCase))
+        {
+            RecordPendingUpdate(pending.Version, pending.FilePath);
+            _settingsService.SaveSettings();
+            return $"新版本 {versionInfo.Version} 已下载完成，电脑下次启动时自动完成升级";
+        }
+
+        _settingsService.SaveSettings();
+        _ = DownloadUpdateInBackgroundAsync(versionInfo);
+        return $"发现新版本 {versionInfo.Version}（{UpdateService.FormatFileSize(versionInfo.FileSize)}），" +
+               "正在后台下载，下载完成后电脑下次启动时自动完成升级";
     }
+
+    private async Task DownloadUpdateInBackgroundAsync(VersionInfo versionInfo)
+    {
+        try
+        {
+            var downloadedPath = await _updateService!.DownloadUpdateSilentAsync(versionInfo);
+            if (!string.IsNullOrEmpty(downloadedPath))
+            {
+                RecordPendingUpdate(versionInfo.Version, downloadedPath);
+                _logger.LogInformation("Update {Version} downloaded, it will be installed at next start", versionInfo.Version);
+            }
+            else
+            {
+                _logger.LogWarning("Update {Version} was not downloaded: {Error}",
+                    versionInfo.Version, _updateService.LastDownloadError);
+                SyncPendingUpdateSettings();
+            }
+
+            _settingsService.SaveSettings();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Background update download failed");
+        }
+    }
+
+    private void RecordPendingUpdate(string version, string filePath)
+    {
+        _settingsService.Settings.HasPendingUpdate = true;
+        _settingsService.Settings.DownloadedVersion = version;
+        _settingsService.Settings.UpdateFilePath = filePath;
+    }
+
+    /// <summary>
+    /// 设置里记着“有待安装的更新”，但更新包已经不在了（比如已经装好）：把设置纠正过来。
+    /// </summary>
+    private void SyncPendingUpdateSettings()
+    {
+        if (_settingsService.Settings.HasPendingUpdate && _updateService?.GetPendingUpdate() is null)
+        {
+            _settingsService.Settings.HasPendingUpdate = false;
+            _settingsService.SaveSettings();
+        }
+    }
+
+    /// <summary>
+    /// 读取 JSON 对象里的字符串属性；不存在或不是字符串时返回空字符串。
+    /// </summary>
+    private static string ReadStringProperty(System.Text.Json.JsonElement element, string name) =>
+        element.ValueKind == System.Text.Json.JsonValueKind.Object
+        && element.TryGetProperty(name, out var property)
+        && property.ValueKind == System.Text.Json.JsonValueKind.String
+            ? property.GetString() ?? string.Empty
+            : string.Empty;
 
     public void Dispose()
     {

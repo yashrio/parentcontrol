@@ -18,6 +18,8 @@ public class ProtocolCompatibilityTests
         Assert.Equal(3, (int)RemoteActionType.QueryUsageHistory);
         Assert.Equal(4, (int)RemoteActionType.None);
         Assert.Equal(5, (int)RemoteActionType.LaunchApp);
+        Assert.Equal(6, (int)RemoteActionType.CaptureScreen);
+        Assert.Equal(7, (int)RemoteActionType.Restart);
     }
 
     [Fact]
