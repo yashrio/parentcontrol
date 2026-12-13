@@ -1,0 +1,89 @@
+// 基础样式，按引入顺序叠放：先放样式工具的基础重置，再放设计系统工具包的样式文件
+//（工具包的动效样式 motion.css 不在这里，它在 index.html 里单独引入）。
+// App.vue 按 base → components → utilities 的顺序引入，后面引入的能盖过前面的，
+// 所以后面写的组件类和工具类（w-full、mt-4 这些）都能盖过工具包的样式。
+@use 'tailwindcss/base';
+
+// 工具包（design-taste-frontend）的样式文件本身，和登录页（static/login.html）加载的是同一批文件，没有改动
+//（icon.css 是图标和图标底板的样式，登录页用不到，控制台用得到）。
+@use '../static/assets/system.css' as *;
+@use '../static/assets/ui/base.css' as *;
+@use '../static/assets/icons/icon.css' as *;
+
+// 真实的 button、input、select、textarea：去掉浏览器给它们的默认样子。
+// 这个项目的基础重置是按 uni-app 改写的，构建时会把选择器里的 button、input 换成 uni-button、uni-input，
+// 所以这里按类名写（NativeTag 给这些元素带上这些类）。
+// 用 :where() 写，优先级是最低的：工具包的 .btn、.field 和后面的工具类照常盖过它。
+:where(.native-control) {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+:where(.native-button) {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+:where(.native-button:disabled) {
+  cursor: default;
+}
+
+:where(.native-input, .native-textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+// 工具包里有两组规则是给它自己的宣传页用的，控制台用不上。写在工具包后面，所以能抵消掉。
+// 1. .grid 是工具包自己的 12 栏栅格（子元素一律横跨 12 栏），和样式工具的 grid 同名。控制台的排版都用样式工具。
+.grid {
+  column-gap: normal;
+  row-gap: normal;
+  grid-template-columns: none;
+}
+
+.grid > * {
+  grid-column: auto;
+}
+
+// 2. “一屏一个区块”：工具包把 main 里每个区块固定成一屏高（手机和平板上是最少一屏），上下各留一大段空白。
+// 控制台的页面有多长就多长，留白由页面自己定。
+main > :is(section, .section),
+main > :is(section, .section):not(.hero, .section--hero) {
+  position: static;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
+
+main > :is(section, .section) > :is(.wrap, .container) {
+  height: auto;
+}
+
+// 3. 控制台的第一块内容带着 hero 这个类（为了标题入场）。工具包给 .hero 的内容容器的排法
+//    （占满一屏、两行之间隔 48 像素）在这里不要：电脑那一行和页面内容之间只留页面自己的间距。
+main > :is(.hero, .section--hero) > :is(.wrap, .container) {
+  display: block;
+  height: auto;
+  row-gap: 0;
+}
+
+// 4. 工具包给区块的内容容器建了一个层叠上下文（position: relative; z-index: 1）。
+//    控制台的弹窗都在这个容器里面，会被顶栏（z-index 50）和底部标签栏盖住：手机上从下往上弹的面板，底下的按钮就被标签栏挡住了。
+main > :is(section, .section) > :is(.wrap, .container) {
+  position: static;
+  z-index: auto;
+}
+
+:where(main > :is(section, .section):not(.hero, .section--hero)) {
+  display: block;
+}
+
+:where(main > :is(section, .section):not(.hero, .section--hero):has(> :is(.wrap, .container))) {
+  display: block;
+}

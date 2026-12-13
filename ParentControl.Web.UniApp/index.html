@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN" data-type="software" data-radius="soft" data-buttons="arrow" data-ground="sky">
   <head>
     <meta charset="UTF-8" />
     <script>
@@ -13,7 +13,32 @@
           '" />',
       )
     </script>
-    <title></title>
+    <title>家长控制</title>
+    <meta name="description" content="家长控制远程管理控制台：在手机或电脑上锁屏、关机、看屏幕、改时长。">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="家长控制远程管理控制台">
+    <meta property="og:description" content="在手机或电脑上锁屏、关机、看屏幕、改时长。">
+    <meta property="og:image" content="static/share.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <!--
+      控制台和登录页（static/login.html）用同一套设计系统（design-taste-frontend 工具包）：
+      html 上的 data-type、data-radius、data-buttons、data-ground 告诉工具包样式用发牌得到的哪一种外观，
+      两个页面的取值保持一致。
+    -->
+    <meta name="theme-color" content="#f7f7f7" />
+    <!-- 字体和登录页是同一批文件（Chivo、Chivo Mono，放在自己的服务器上）。中文没有对应的字形，由系统字体补上 -->
+    <link rel="preload" href="static/assets/fonts/chivo-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="static/assets/fonts/fonts.css" />
+    <!-- 动效层：按钮、链接、开关的悬停和按下，标题入场。和其余工具包样式一样，是没有改动的原文件 -->
+    <link rel="stylesheet" href="static/assets/motion/motion.css" />
+    <link rel="icon" href="static/favicon.svg" type="image/svg+xml" />
+    <meta name="site-kind" content="software" />
+    <meta name="page-type" content="software" />
+    <!-- 动效层（工具包的 motion.js、moments.js）：控制台画出来之后才用到，这里先加载好 -->
+    <link rel="modulepreload" href="static/assets/motion/motion.js" />
+    <link rel="modulepreload" href="static/assets/moments/moments.js" />
+    <link rel="modulepreload" href="static/assets/moments/lib.js" />
+    <link rel="modulepreload" href="static/assets/moments/word-highlight/moment.js" />
     <!--preload-links-->
     <!--app-context-->
   </head>

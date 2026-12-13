@@ -6,6 +6,8 @@ export enum MessageType {
   Config = 3,
   Response = 4,
   QueryHistory = 5,
+  // 新增类型只能在末尾追加数值
+  ScreenFrame = 6,
 }
 
 // 远程动作类型
@@ -17,6 +19,10 @@ export enum RemoteActionType {
   None = 4,
   // 新增动作只能在末尾追加数值，新旧版本的网页和电脑端都按数值通信
   LaunchApp = 5,
+  // 截取电脑当前屏幕并回传
+  CaptureScreen = 6,
+  // 强制重启电脑
+  Restart = 7,
 }
 
 // 指令在电脑上的执行结果
@@ -114,6 +120,12 @@ export interface DeviceStatus {
   updateChannel?: 'stable' | 'beta'
   // 电脑上的应用列表。电脑端版本过旧时没有这个字段。
   installedApps?: InstalledAppInfo[] | null
+  // 电脑端支持的功能标识，例如 typedCommands、remoteLaunch、screenView。旧版电脑端没有这个字段。
+  capabilities?: string[] | null
+  // 已下载、等待电脑下次启动时安装的版本
+  pendingUpdateVersion?: string | null
+  // 最近一次检查或下载更新失败的原因
+  lastUpdateError?: string | null
 }
 
 // 场景模板信息（简化版，用于设备状态）
@@ -231,6 +243,33 @@ export interface QueryHistoryResponse extends Message {
   ErrorMessage?: string
   Date: string
   UsageData?: DailyUsageRecord
+}
+
+// 电脑屏幕截图。服务端转发后字段名是首字母大写的。
+export interface ScreenFrameMessage extends Message {
+  DeviceId?: string
+  deviceId?: string
+  RequestId?: string
+  requestId?: string
+  ImageBase64?: string
+  imageBase64?: string
+  Width?: number
+  width?: number
+  Height?: number
+  height?: number
+  CapturedAtUtc?: string
+  capturedAtUtc?: string
+}
+
+// 等待某条消息时的结果：要么等到那条消息，要么等到普通的执行结果
+export interface AwaitingOutcome {
+  kind: 'message'
+  message: any
+}
+
+export interface AwaitingFailure {
+  kind: 'result'
+  result: CommandResult
 }
 
 // 时间段

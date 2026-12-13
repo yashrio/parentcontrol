@@ -38,5 +38,12 @@ export default defineConfig(async () => {
         },
       },
     },
+    server: {
+      watch: {
+        // 登录页的设计检查工具（.taste-skill）运行时会在项目里写它自己浏览器的临时文件，
+        // 监视这些文件会让开发服务器崩溃，所以不看这个目录
+        ignored: ['**/.taste-skill/**'],
+      },
+    },
   }
 })

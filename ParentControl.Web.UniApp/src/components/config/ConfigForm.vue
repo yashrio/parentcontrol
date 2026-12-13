@@ -1,214 +1,239 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import type { AppConfig, AppUsageInfo, BlockedAppInfo, ScheduledShutdownTime, TimeSlot } from '@/types'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppDialog from '@/components/ui/AppDialog.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import AppLogoTile from '@/components/ui/AppLogoTile.vue'
+import AppSegmented from '@/components/ui/AppSegmented.vue'
+import AppSwitchRow from '@/components/ui/AppSwitchRow.vue'
+import AppTimeField from '@/components/ui/AppTimeField.vue'
+import AppUsagePicker from '@/components/ui/AppUsagePicker.vue'
+import AppWeekDayPicker from '@/components/ui/AppWeekDayPicker.vue'
+import NativeTag from '@/components/ui/NativeTag'
+import NumberField from '@/components/ui/NumberField.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import PanelCard from '@/components/ui/PanelCard.vue'
+import TimeSlotDialog from '@/components/ui/TimeSlotDialog.vue'
 import { useDeviceControl } from '@/composables/useDeviceControl'
+import { useResponsive } from '@/composables/useResponsive'
 import { useScenarioManager } from '@/composables/useScenarioManager'
+import { useSelectedDevice } from '@/composables/useSelectedDevice'
 import { useAppStore } from '@/stores/app'
-import type { AppUsageInfo, BlockedAppInfo, ScheduledShutdownTime, TimeSlot } from '@/types'
-import {
-  ALL_WEEK_DAYS,
-  clampNumber,
-  normalizeProcessName,
-  normalizeUpdateChannel,
-  SETTINGS_LIMITS,
-} from '@/utils/settingsLimits'
-import UniPopup from '@dcloudio/uni-ui/lib/uni-popup/uni-popup.vue'
-import UniPopupDialog from '@dcloudio/uni-ui/lib/uni-popup-dialog/uni-popup-dialog.vue'
+import { RemoteActionType } from '@/types'
+import { DeviceCapability, deviceSupports } from '@/utils/deviceCapabilities'
+import { clampNumber, normalizeProcessName, normalizeUpdateChannel, SETTINGS_LIMITS } from '@/utils/settingsLimits'
 
+// 设置页：这台电脑的默认规则。表单随时可以改，有改动时底部出现“保存”，电脑确认后才生效。
 const appStore = useAppStore()
 const { saveConfig, checkUpdate, changePassword } = useDeviceControl()
 const { activeScenario } = useScenarioManager()
+const { selectedDevice } = useSelectedDevice()
+const { keyboardOpen } = useResponsive()
 
-// 编辑表单数据（与 appStore 分离，避免实时刷新覆盖）
-const editForm = ref({
-  maxDailyMinutes: SETTINGS_LIMITS.maxDailyMinutes.default,
-  enableDailyLimit: true,
-  enableTimeSlotLimit: false,
-  allowedTimeSlots: [] as TimeSlot[],
-  blockedApps: [] as BlockedAppInfo[],
-  enableAppBlocking: true,
-  monitorIntervalSeconds: SETTINGS_LIMITS.monitorIntervalSeconds.default,
-  actionOnTimeLimit: 0,
-  timeLimitWarningSeconds: SETTINGS_LIMITS.timeLimitWarningSeconds.default,
-  timeLimitActionDelaySeconds: SETTINGS_LIMITS.timeLimitActionDelaySeconds.default,
-  idleTimeoutSeconds: SETTINGS_LIMITS.idleTimeoutSeconds.default,
-  enableScheduledShutdown: false,
-  scheduledShutdowns: [] as ScheduledShutdownTime[],
-  scheduledShutdownGraceSeconds: SETTINGS_LIMITS.scheduledShutdownGraceSeconds.default,
-  autoCheckUpdate: true,
-  updateCheckIntervalMinutes: SETTINGS_LIMITS.updateCheckIntervalMinutes.default,
-  updateChannel: 'stable' as 'stable' | 'beta',
+// 旧版电脑端不支持“检查更新”“修改密码”这类指令，对它发这些指令会重置电脑上的设置
+const supportsTypedCommands = computed(() =>
+  deviceSupports(selectedDevice.value, DeviceCapability.TypedCommands))
+
+const weekDays = ['日', '一', '二', '三', '四', '五', '六']
+const limits = SETTINGS_LIMITS
+
+// 输入框里现在的文字
+function valueOf(event: Event) {
+  return (event.target as HTMLInputElement).value
+}
+
+// ============ 表单数据 ============
+// 数字输入框在输入过程中允许先空着
+type NumberInput = number | ''
+
+type NumberKey
+  = 'maxDailyMinutes'
+    | 'monitorIntervalSeconds'
+    | 'timeLimitWarningSeconds'
+    | 'timeLimitActionDelaySeconds'
+    | 'idleTimeoutSeconds'
+    | 'scheduledShutdownGraceSeconds'
+    | 'updateCheckIntervalMinutes'
+
+const numberKeys: NumberKey[] = [
+  'maxDailyMinutes',
+  'monitorIntervalSeconds',
+  'timeLimitWarningSeconds',
+  'timeLimitActionDelaySeconds',
+  'idleTimeoutSeconds',
+  'scheduledShutdownGraceSeconds',
+  'updateCheckIntervalMinutes',
+]
+
+interface SettingsForm {
+  maxDailyMinutes: NumberInput
+  enableDailyLimit: boolean
+  enableTimeSlotLimit: boolean
+  allowedTimeSlots: TimeSlot[]
+  blockedApps: BlockedAppInfo[]
+  enableAppBlocking: boolean
+  monitorIntervalSeconds: NumberInput
+  actionOnTimeLimit: RemoteActionType
+  timeLimitWarningSeconds: NumberInput
+  timeLimitActionDelaySeconds: NumberInput
+  idleTimeoutSeconds: NumberInput
+  enableScheduledShutdown: boolean
+  scheduledShutdowns: ScheduledShutdownTime[]
+  scheduledShutdownGraceSeconds: NumberInput
+  autoCheckUpdate: boolean
+  updateCheckIntervalMinutes: NumberInput
+  updateChannel: 'stable' | 'beta'
+}
+
+function clampTo(key: NumberKey, value: unknown): number {
+  const limit = SETTINGS_LIMITS[key]
+  return clampNumber(value, limit.min, limit.max, limit.default)
+}
+
+// 表单内容和电脑上报的配置分开存放，电脑不断上报新状态时不会冲掉正在填写的内容
+function formFromConfig(config: AppConfig): SettingsForm {
+  return {
+    maxDailyMinutes: clampTo('maxDailyMinutes', config.maxDailyMinutes),
+    enableDailyLimit: config.enableDailyLimit,
+    enableTimeSlotLimit: config.enableTimeSlotLimit,
+    allowedTimeSlots: JSON.parse(JSON.stringify(config.allowedTimeSlots || [])),
+    blockedApps: JSON.parse(JSON.stringify(config.blockedApps || [])),
+    enableAppBlocking: config.enableAppBlocking,
+    monitorIntervalSeconds: clampTo('monitorIntervalSeconds', config.monitorIntervalSeconds),
+    actionOnTimeLimit: config.actionOnTimeLimit,
+    timeLimitWarningSeconds: clampTo('timeLimitWarningSeconds', config.timeLimitWarningSeconds),
+    timeLimitActionDelaySeconds: clampTo('timeLimitActionDelaySeconds', config.timeLimitActionDelaySeconds),
+    idleTimeoutSeconds: clampTo('idleTimeoutSeconds', config.idleTimeoutSeconds),
+    enableScheduledShutdown: config.enableScheduledShutdown,
+    scheduledShutdowns: JSON.parse(JSON.stringify(config.scheduledShutdowns || [])),
+    scheduledShutdownGraceSeconds: clampTo('scheduledShutdownGraceSeconds', config.scheduledShutdownGraceSeconds),
+    autoCheckUpdate: config.autoCheckUpdate ?? true,
+    updateCheckIntervalMinutes: clampTo('updateCheckIntervalMinutes', config.updateCheckIntervalMinutes),
+    updateChannel: normalizeUpdateChannel(config.updateChannel),
+  }
+}
+
+const editForm = ref<SettingsForm>(formFromConfig(appStore.appConfig))
+// 保存那一刻的内容。表单和它不一样，就说明有没保存的修改
+const baseline = ref(JSON.stringify(editForm.value))
+const saving = ref(false)
+
+const isDirty = computed(() => JSON.stringify(editForm.value) !== baseline.value)
+
+function resetForm() {
+  editForm.value = formFromConfig(appStore.appConfig)
+  baseline.value = JSON.stringify(editForm.value)
+}
+
+// 电脑上报了新的配置：没有未保存的修改时跟着更新，有修改时保留用户填的内容
+watch(() => appStore.appConfig, () => {
+  if (!isDirty.value) {
+    resetForm()
+  }
 })
 
-// 进入编辑模式
-function enterEditMode() {
-  editForm.value = {
-    maxDailyMinutes: clampNumber(
-      appStore.appConfig.maxDailyMinutes,
-      SETTINGS_LIMITS.maxDailyMinutes.min,
-      SETTINGS_LIMITS.maxDailyMinutes.max,
-      SETTINGS_LIMITS.maxDailyMinutes.default,
-    ),
-    enableDailyLimit: appStore.appConfig.enableDailyLimit,
-    enableTimeSlotLimit: appStore.appConfig.enableTimeSlotLimit,
-    allowedTimeSlots: JSON.parse(JSON.stringify(appStore.appConfig.allowedTimeSlots || [])),
-    blockedApps: JSON.parse(JSON.stringify(appStore.appConfig.blockedApps || [])),
-    enableAppBlocking: appStore.appConfig.enableAppBlocking,
-    monitorIntervalSeconds: clampNumber(
-      appStore.appConfig.monitorIntervalSeconds,
-      SETTINGS_LIMITS.monitorIntervalSeconds.min,
-      SETTINGS_LIMITS.monitorIntervalSeconds.max,
-      SETTINGS_LIMITS.monitorIntervalSeconds.default,
-    ),
-    actionOnTimeLimit: appStore.appConfig.actionOnTimeLimit,
-    timeLimitWarningSeconds: clampNumber(
-      appStore.appConfig.timeLimitWarningSeconds,
-      SETTINGS_LIMITS.timeLimitWarningSeconds.min,
-      SETTINGS_LIMITS.timeLimitWarningSeconds.max,
-      SETTINGS_LIMITS.timeLimitWarningSeconds.default,
-    ),
-    timeLimitActionDelaySeconds: clampNumber(
-      appStore.appConfig.timeLimitActionDelaySeconds,
-      SETTINGS_LIMITS.timeLimitActionDelaySeconds.min,
-      SETTINGS_LIMITS.timeLimitActionDelaySeconds.max,
-      SETTINGS_LIMITS.timeLimitActionDelaySeconds.default,
-    ),
-    idleTimeoutSeconds: clampNumber(
-      appStore.appConfig.idleTimeoutSeconds,
-      SETTINGS_LIMITS.idleTimeoutSeconds.min,
-      SETTINGS_LIMITS.idleTimeoutSeconds.max,
-      SETTINGS_LIMITS.idleTimeoutSeconds.default,
-    ),
-    enableScheduledShutdown: appStore.appConfig.enableScheduledShutdown,
-    scheduledShutdowns: JSON.parse(JSON.stringify(appStore.appConfig.scheduledShutdowns || [])),
-    scheduledShutdownGraceSeconds: clampNumber(
-      appStore.appConfig.scheduledShutdownGraceSeconds,
-      SETTINGS_LIMITS.scheduledShutdownGraceSeconds.min,
-      SETTINGS_LIMITS.scheduledShutdownGraceSeconds.max,
-      SETTINGS_LIMITS.scheduledShutdownGraceSeconds.default,
-    ),
-    autoCheckUpdate: appStore.appConfig.autoCheckUpdate ?? true,
-    updateCheckIntervalMinutes: clampNumber(
-      appStore.appConfig.updateCheckIntervalMinutes,
-      SETTINGS_LIMITS.updateCheckIntervalMinutes.min,
-      SETTINGS_LIMITS.updateCheckIntervalMinutes.max,
-      SETTINGS_LIMITS.updateCheckIntervalMinutes.default,
-    ),
-    updateChannel: normalizeUpdateChannel(appStore.appConfig.updateChannel),
+// 换了一台电脑：换成那台电脑的配置
+watch(() => appStore.selectedDeviceId, () => {
+  resetForm()
+})
+
+// 让切换电脑的地方知道这里有没保存的修改
+watch(isDirty, (dirty) => {
+  appStore.unsavedSettingsChanges = dirty
+}, { immediate: true })
+
+onUnmounted(() => {
+  appStore.unsavedSettingsChanges = false
+})
+
+function discardChanges() {
+  resetForm()
+}
+
+// 保存配置。电脑确认成功后才算保存完；失败时保留已经填的内容。
+async function handleSave() {
+  if (saving.value) {
+    return
   }
-  appStore.isConfigEditing = true
-}
 
-// 取消编辑
-function cancelEdit() {
-  appStore.isConfigEditing = false
-}
-
-// 保存配置
-function handleSave() {
-  const normalizedMaxDaily = clampNumber(
-    editForm.value.maxDailyMinutes,
-    SETTINGS_LIMITS.maxDailyMinutes.min,
-    SETTINGS_LIMITS.maxDailyMinutes.max,
-    SETTINGS_LIMITS.maxDailyMinutes.default,
-  )
-  const normalizedMonitorInterval = clampNumber(
-    editForm.value.monitorIntervalSeconds,
-    SETTINGS_LIMITS.monitorIntervalSeconds.min,
-    SETTINGS_LIMITS.monitorIntervalSeconds.max,
-    SETTINGS_LIMITS.monitorIntervalSeconds.default,
-  )
-  const normalizedWarning = clampNumber(
-    editForm.value.timeLimitWarningSeconds,
-    SETTINGS_LIMITS.timeLimitWarningSeconds.min,
-    SETTINGS_LIMITS.timeLimitWarningSeconds.max,
-    SETTINGS_LIMITS.timeLimitWarningSeconds.default,
-  )
-  const normalizedDelay = clampNumber(
-    editForm.value.timeLimitActionDelaySeconds,
-    SETTINGS_LIMITS.timeLimitActionDelaySeconds.min,
-    SETTINGS_LIMITS.timeLimitActionDelaySeconds.max,
-    SETTINGS_LIMITS.timeLimitActionDelaySeconds.default,
-  )
-  const normalizedIdle = clampNumber(
-    editForm.value.idleTimeoutSeconds,
-    SETTINGS_LIMITS.idleTimeoutSeconds.min,
-    SETTINGS_LIMITS.idleTimeoutSeconds.max,
-    SETTINGS_LIMITS.idleTimeoutSeconds.default,
-  )
-  const normalizedGrace = clampNumber(
-    editForm.value.scheduledShutdownGraceSeconds,
-    SETTINGS_LIMITS.scheduledShutdownGraceSeconds.min,
-    SETTINGS_LIMITS.scheduledShutdownGraceSeconds.max,
-    SETTINGS_LIMITS.scheduledShutdownGraceSeconds.default,
-  )
-  const normalizedUpdateInterval = clampNumber(
-    editForm.value.updateCheckIntervalMinutes,
-    SETTINGS_LIMITS.updateCheckIntervalMinutes.min,
-    SETTINGS_LIMITS.updateCheckIntervalMinutes.max,
-    SETTINGS_LIMITS.updateCheckIntervalMinutes.default,
-  )
+  // 输入框失焦时已经按范围修正过；这里再统一修正一次，防止填完直接点保存
+  const normalized = { ...editForm.value }
+  for (const key of numberKeys) {
+    normalized[key] = clampTo(key, normalized[key])
+  }
+  normalized.updateChannel = normalizeUpdateChannel(normalized.updateChannel)
+  editForm.value = normalized
 
   appStore.updateConfig({
-    maxDailyMinutes: normalizedMaxDaily,
-    enableDailyLimit: editForm.value.enableDailyLimit,
-    enableTimeSlotLimit: editForm.value.enableTimeSlotLimit,
-    allowedTimeSlots: editForm.value.allowedTimeSlots,
-    timeSlotsCount: editForm.value.allowedTimeSlots.length,
-    enableAppBlocking: editForm.value.enableAppBlocking,
-    blockedApps: editForm.value.blockedApps,
-    blockedAppsCount: editForm.value.blockedApps.filter(a => a.isEnabled).length,
-    monitorIntervalSeconds: normalizedMonitorInterval,
-    actionOnTimeLimit: editForm.value.actionOnTimeLimit,
-    timeLimitWarningSeconds: normalizedWarning,
-    timeLimitActionDelaySeconds: normalizedDelay,
-    idleTimeoutSeconds: normalizedIdle,
-    enableScheduledShutdown: editForm.value.enableScheduledShutdown,
-    scheduledShutdowns: editForm.value.scheduledShutdowns,
-    scheduledShutdownCount: editForm.value.scheduledShutdowns.length,
-    scheduledShutdownGraceSeconds: normalizedGrace,
-    autoCheckUpdate: editForm.value.autoCheckUpdate,
-    updateCheckIntervalMinutes: normalizedUpdateInterval,
-    updateChannel: normalizeUpdateChannel(editForm.value.updateChannel),
+    maxDailyMinutes: normalized.maxDailyMinutes as number,
+    enableDailyLimit: normalized.enableDailyLimit,
+    enableTimeSlotLimit: normalized.enableTimeSlotLimit,
+    allowedTimeSlots: normalized.allowedTimeSlots,
+    timeSlotsCount: normalized.allowedTimeSlots.length,
+    enableAppBlocking: normalized.enableAppBlocking,
+    blockedApps: normalized.blockedApps,
+    blockedAppsCount: normalized.blockedApps.filter(a => a.isEnabled).length,
+    monitorIntervalSeconds: normalized.monitorIntervalSeconds as number,
+    actionOnTimeLimit: normalized.actionOnTimeLimit,
+    timeLimitWarningSeconds: normalized.timeLimitWarningSeconds as number,
+    timeLimitActionDelaySeconds: normalized.timeLimitActionDelaySeconds as number,
+    idleTimeoutSeconds: normalized.idleTimeoutSeconds as number,
+    enableScheduledShutdown: normalized.enableScheduledShutdown,
+    scheduledShutdowns: normalized.scheduledShutdowns,
+    scheduledShutdownCount: normalized.scheduledShutdowns.length,
+    scheduledShutdownGraceSeconds: normalized.scheduledShutdownGraceSeconds as number,
+    autoCheckUpdate: normalized.autoCheckUpdate,
+    updateCheckIntervalMinutes: normalized.updateCheckIntervalMinutes as number,
+    updateChannel: normalized.updateChannel,
   })
-  saveConfig()
-  appStore.isConfigEditing = false
-}
 
-// ============ 时段管理 ============
-const weekDays = ['日', '一', '二', '三', '四', '五', '六']
-const editingTimeSlot = ref<Partial<TimeSlot>>({
-  startTime: '08:00',
-  endTime: '22:00',
-  daysOfWeek: [...ALL_WEEK_DAYS],
-  description: '',
-})
-const editingTimeSlotIndex = ref(-1)
-const timeSlotPopupRef = ref<InstanceType<typeof UniPopup>>()
-
-const openAddTimeSlot = () => {
-  editingTimeSlot.value = {
-    startTime: '08:00',
-    endTime: '22:00',
-    daysOfWeek: [...ALL_WEEK_DAYS],
-    description: '',
+  saving.value = true
+  let saved = false
+  try {
+    const result = await saveConfig()
+    saved = Boolean(result?.success)
   }
-  editingTimeSlotIndex.value = -1
-  timeSlotPopupRef.value?.open()
+  finally {
+    saving.value = false
+  }
+
+  if (saved) {
+    baseline.value = JSON.stringify(editForm.value)
+  }
 }
 
-const openEditTimeSlot = (index: number) => {
+// ============ 允许使用时段 ============
+const timeSlotDialogRef = ref<InstanceType<typeof TimeSlotDialog>>()
+const editingTimeSlotIndex = ref(-1)
+
+function openAddTimeSlot() {
+  editingTimeSlotIndex.value = -1
+  timeSlotDialogRef.value?.open()
+}
+
+function openEditTimeSlot(index: number) {
   const slot = editForm.value.allowedTimeSlots[index]
   if (slot) {
-    editingTimeSlot.value = JSON.parse(JSON.stringify(slot))
     editingTimeSlotIndex.value = index
-    timeSlotPopupRef.value?.open()
+    timeSlotDialogRef.value?.open(slot)
   }
 }
 
-const deleteTimeSlot = (index: number) => {
+function onTimeSlotSave(slot: TimeSlot) {
+  if (editingTimeSlotIndex.value >= 0) {
+    editForm.value.allowedTimeSlots[editingTimeSlotIndex.value] = slot
+  }
+  else {
+    editForm.value.allowedTimeSlots.push(slot)
+  }
+}
+
+function deleteTimeSlot(index: number) {
   uni.showModal({
     title: '确认删除',
     content: '删除该时段？',
+    confirmColor: '#dc2626',
     success: (res) => {
       if (res.confirm) {
         editForm.value.allowedTimeSlots.splice(index, 1)
@@ -217,39 +242,17 @@ const deleteTimeSlot = (index: number) => {
   })
 }
 
-const saveTimeSlot = () => {
-  const slot = editingTimeSlot.value as TimeSlot
-  if (!slot.startTime || !slot.endTime) {
-    uni.showToast({ title: '请填写完整时间', icon: 'none' })
-    return
+function formatDaysOfWeek(days: number[]) {
+  if (!days || days.length === 7) {
+    return '每天'
   }
-  if (!slot.daysOfWeek || slot.daysOfWeek.length === 0) {
-    uni.showToast({ title: '请至少选择一天', icon: 'none' })
-    return
+  if (days.length === 0) {
+    return '无'
   }
-
-  if (editingTimeSlotIndex.value >= 0) {
-    editForm.value.allowedTimeSlots[editingTimeSlotIndex.value] = slot
-  }
-  else {
-    editForm.value.allowedTimeSlots.push(slot)
-  }
-  timeSlotPopupRef.value?.close()
+  return days.map(d => weekDays[d]).join('、')
 }
 
-const toggleDayOfWeek = (day: number) => {
-  const days = editingTimeSlot.value.daysOfWeek || []
-  const index = days.indexOf(day)
-  if (index >= 0) {
-    days.splice(index, 1)
-  }
-  else {
-    days.push(day)
-    days.sort()
-  }
-}
-
-// ============ 全局禁用程序管理 ============
+// ============ 禁用程序 ============
 const editingBlockedApp = ref<Partial<BlockedAppInfo>>({
   name: '',
   processName: '',
@@ -258,11 +261,10 @@ const editingBlockedApp = ref<Partial<BlockedAppInfo>>({
   blockCount: 0,
 })
 const editingBlockedAppIndex = ref(-1)
-const blockedAppPopupRef = ref<InstanceType<typeof UniPopup>>()
-const appUsagePopupRef = ref<InstanceType<typeof UniPopup>>()
-const appUsages = computed(() => appStore.deviceStatus?.appUsages || [])
+const blockedAppDialogRef = ref<InstanceType<typeof AppDialog>>()
+const appUsagePickerRef = ref<InstanceType<typeof AppUsagePicker>>()
 
-const openAddBlockedApp = () => {
+function openAddBlockedApp() {
   editingBlockedApp.value = {
     name: '',
     processName: '',
@@ -271,14 +273,10 @@ const openAddBlockedApp = () => {
     blockCount: 0,
   }
   editingBlockedAppIndex.value = -1
-  blockedAppPopupRef.value?.open()
+  blockedAppDialogRef.value?.open()
 }
 
-const openAppUsageSelector = () => {
-  appUsagePopupRef.value?.open()
-}
-
-const selectAppFromUsage = (usage: AppUsageInfo) => {
+function selectAppFromUsage(usage: AppUsageInfo) {
   const processName = normalizeProcessName(usage.processName)
   editingBlockedApp.value = {
     name: usage.appName || processName,
@@ -288,23 +286,23 @@ const selectAppFromUsage = (usage: AppUsageInfo) => {
     blockCount: 0,
   }
   editingBlockedAppIndex.value = -1
-  appUsagePopupRef.value?.close()
-  blockedAppPopupRef.value?.open()
+  blockedAppDialogRef.value?.open()
 }
 
-const openEditBlockedApp = (index: number) => {
+function openEditBlockedApp(index: number) {
   const app = editForm.value.blockedApps[index]
   if (app) {
     editingBlockedApp.value = JSON.parse(JSON.stringify(app))
     editingBlockedAppIndex.value = index
-    blockedAppPopupRef.value?.open()
+    blockedAppDialogRef.value?.open()
   }
 }
 
-const deleteBlockedApp = (index: number) => {
+function deleteBlockedApp(index: number) {
   uni.showModal({
     title: '确认删除',
     content: '删除该禁用程序？',
+    confirmColor: '#dc2626',
     success: (res) => {
       if (res.confirm) {
         editForm.value.blockedApps.splice(index, 1)
@@ -313,7 +311,7 @@ const deleteBlockedApp = (index: number) => {
   })
 }
 
-const saveBlockedApp = () => {
+function saveBlockedApp() {
   const processName = normalizeProcessName(editingBlockedApp.value.processName)
   const name = editingBlockedApp.value.name?.trim() || processName
   if (!processName) {
@@ -335,254 +333,44 @@ const saveBlockedApp = () => {
   else {
     editForm.value.blockedApps.push(app)
   }
-  blockedAppPopupRef.value?.close()
+  blockedAppDialogRef.value?.close()
 }
 
-const handleBlockedAppNameChange = (e: any) => {
-  editingBlockedApp.value.name = e.detail.value
-}
-
-const handleBlockedAppProcessChange = (e: any) => {
-  editingBlockedApp.value.processName = e.detail.value
-}
-
-const handleBlockedAppPathChange = (e: any) => {
-  editingBlockedApp.value.executablePath = e.detail.value
-}
-
-const handleBlockedAppEnabledChange = (e: any) => {
-  editingBlockedApp.value.isEnabled = e.detail.value
-}
-
-const formatDaysOfWeek = (days: number[]) => {
-  if (!days || days.length === 7) return '每天'
-  if (days.length === 0) return '无'
-  return days.map(d => weekDays[d]).join('、')
-}
-
-const handleSlotStartTimeChange = (e: any) => editingTimeSlot.value.startTime = e.detail.value
-const handleSlotEndTimeChange = (e: any) => editingTimeSlot.value.endTime = e.detail.value
-const handleSlotDescriptionChange = (e: any) => editingTimeSlot.value.description = e.detail.value
-
-// ============ 其他输入处理 ============
-function handleMaxDailyMinutesChange(e: any) {
-  const value = e.detail.value
-  if (value === '' || value === undefined || value === null) {
-    editForm.value.maxDailyMinutes = '' as any
-    return
-  }
-  const num = Number.parseInt(value, 10)
-  if (!Number.isNaN(num) && num >= 0) {
-    editForm.value.maxDailyMinutes = Math.min(num, SETTINGS_LIMITS.maxDailyMinutes.max)
-  }
-}
-
-function handleMaxDailyMinutesBlur() {
-  editForm.value.maxDailyMinutes = clampNumber(
-    editForm.value.maxDailyMinutes,
-    SETTINGS_LIMITS.maxDailyMinutes.min,
-    SETTINGS_LIMITS.maxDailyMinutes.max,
-    SETTINGS_LIMITS.maxDailyMinutes.default,
-  )
-}
-
-function handleMonitorIntervalChange(e: any) {
-  const value = e.detail.value
-  if (value === '' || value === undefined || value === null) {
-    editForm.value.monitorIntervalSeconds = '' as any
-    return
-  }
-  const num = Number.parseInt(value, 10)
-  if (!Number.isNaN(num) && num >= 0) {
-    editForm.value.monitorIntervalSeconds = Math.min(num, SETTINGS_LIMITS.monitorIntervalSeconds.max)
-  }
-}
-
-function handleMonitorIntervalBlur() {
-  editForm.value.monitorIntervalSeconds = clampNumber(
-    editForm.value.monitorIntervalSeconds,
-    SETTINGS_LIMITS.monitorIntervalSeconds.min,
-    SETTINGS_LIMITS.monitorIntervalSeconds.max,
-    SETTINGS_LIMITS.monitorIntervalSeconds.default,
-  )
-}
-
-function handleActionOnLimitChange(e: any) {
-  editForm.value.actionOnTimeLimit = Number.parseInt(e.detail.value, 10) || 0
-}
-
-function handleEnableAppBlockingChange(e: any) {
-  editForm.value.enableAppBlocking = e.detail.value
-}
-
-function handleEnableDailyLimitChange(e: any) {
-  editForm.value.enableDailyLimit = e.detail.value
-}
-
-function handleEnableTimeSlotLimitChange(e: any) {
-  editForm.value.enableTimeSlotLimit = e.detail.value
-}
-
-function handleWarningSecondsChange(e: any) {
-  const value = e.detail.value
-  if (value === '' || value === undefined || value === null) {
-    editForm.value.timeLimitWarningSeconds = '' as any
-    return
-  }
-  const num = Number.parseInt(value, 10)
-  if (!Number.isNaN(num) && num >= 0) {
-    editForm.value.timeLimitWarningSeconds = Math.min(num, SETTINGS_LIMITS.timeLimitWarningSeconds.max)
-  }
-}
-
-function handleWarningSecondsBlur() {
-  editForm.value.timeLimitWarningSeconds = clampNumber(
-    editForm.value.timeLimitWarningSeconds,
-    SETTINGS_LIMITS.timeLimitWarningSeconds.min,
-    SETTINGS_LIMITS.timeLimitWarningSeconds.max,
-    SETTINGS_LIMITS.timeLimitWarningSeconds.default,
-  )
-}
-
-function handleActionDelayChange(e: any) {
-  const value = e.detail.value
-  if (value === '' || value === undefined || value === null) {
-    editForm.value.timeLimitActionDelaySeconds = '' as any
-    return
-  }
-  const num = Number.parseInt(value, 10)
-  if (!Number.isNaN(num) && num >= 0) {
-    editForm.value.timeLimitActionDelaySeconds = Math.min(num, SETTINGS_LIMITS.timeLimitActionDelaySeconds.max)
-  }
-}
-
-function handleActionDelayBlur() {
-  editForm.value.timeLimitActionDelaySeconds = clampNumber(
-    editForm.value.timeLimitActionDelaySeconds,
-    SETTINGS_LIMITS.timeLimitActionDelaySeconds.min,
-    SETTINGS_LIMITS.timeLimitActionDelaySeconds.max,
-    SETTINGS_LIMITS.timeLimitActionDelaySeconds.default,
-  )
-}
-
-function handleIdleTimeoutChange(e: any) {
-  const value = e.detail.value
-  if (value === '' || value === undefined || value === null) {
-    editForm.value.idleTimeoutSeconds = '' as any
-    return
-  }
-  const num = Number.parseInt(value, 10)
-  if (!Number.isNaN(num) && num >= 0) {
-    editForm.value.idleTimeoutSeconds = Math.min(num, SETTINGS_LIMITS.idleTimeoutSeconds.max)
-  }
-}
-
-function handleIdleTimeoutBlur() {
-  editForm.value.idleTimeoutSeconds = clampNumber(
-    editForm.value.idleTimeoutSeconds,
-    SETTINGS_LIMITS.idleTimeoutSeconds.min,
-    SETTINGS_LIMITS.idleTimeoutSeconds.max,
-    SETTINGS_LIMITS.idleTimeoutSeconds.default,
-  )
-}
-
-function handleShutdownGraceChange(e: any) {
-  const value = e.detail.value
-  if (value === '' || value === undefined || value === null) {
-    editForm.value.scheduledShutdownGraceSeconds = '' as any
-    return
-  }
-  const num = Number.parseInt(value, 10)
-  if (!Number.isNaN(num) && num >= 0) {
-    editForm.value.scheduledShutdownGraceSeconds = Math.min(num, SETTINGS_LIMITS.scheduledShutdownGraceSeconds.max)
-  }
-}
-
-function handleShutdownGraceBlur() {
-  editForm.value.scheduledShutdownGraceSeconds = clampNumber(
-    editForm.value.scheduledShutdownGraceSeconds,
-    SETTINGS_LIMITS.scheduledShutdownGraceSeconds.min,
-    SETTINGS_LIMITS.scheduledShutdownGraceSeconds.max,
-    SETTINGS_LIMITS.scheduledShutdownGraceSeconds.default,
-  )
-}
-
-function handleAutoCheckUpdateChange(e: any) {
-  editForm.value.autoCheckUpdate = e.detail.value
-}
-
-function handleUpdateIntervalChange(e: any) {
-  const value = e.detail.value
-  if (value === '' || value === undefined || value === null) {
-    editForm.value.updateCheckIntervalMinutes = '' as any
-    return
-  }
-  const num = Number.parseInt(value, 10)
-  if (!Number.isNaN(num) && num >= 0) {
-    editForm.value.updateCheckIntervalMinutes = Math.min(num, SETTINGS_LIMITS.updateCheckIntervalMinutes.max)
-  }
-}
-
-function handleUpdateIntervalBlur() {
-  editForm.value.updateCheckIntervalMinutes = clampNumber(
-    editForm.value.updateCheckIntervalMinutes,
-    SETTINGS_LIMITS.updateCheckIntervalMinutes.min,
-    SETTINGS_LIMITS.updateCheckIntervalMinutes.max,
-    SETTINGS_LIMITS.updateCheckIntervalMinutes.default,
-  )
-}
-
-function handleUpdateChannelChange(e: any) {
-  const idx = Number.parseInt(e.detail.value, 10) || 0
-  editForm.value.updateChannel = idx === 1 ? 'beta' : 'stable'
-}
-
-const actionText = computed(() => {
-  const action = appStore.isConfigEditing ? editForm.value.actionOnTimeLimit : appStore.appConfig.actionOnTimeLimit
-  return action === 0 ? '锁定屏幕' : '关闭电脑'
-})
-
-const updateChannelIndex = computed(() => {
-  const channel = appStore.isConfigEditing ? editForm.value.updateChannel : appStore.appConfig.updateChannel
-  return channel === 'beta' ? 1 : 0
-})
-
-const updateChannelText = computed(() => (updateChannelIndex.value === 1 ? '测试版' : '稳定版'))
-
-// ============ 定时关机管理 ============
+// ============ 定时关机 ============
 const editingShutdown = ref<Partial<ScheduledShutdownTime>>({
-  time: '00:00',
-  daysOfWeek: [...ALL_WEEK_DAYS],
+  time: '22:00',
+  daysOfWeek: [1, 2, 3, 4, 5],
   isEnabled: true,
   description: '',
 })
 const editingShutdownIndex = ref(-1)
-const shutdownPopupRef = ref<InstanceType<typeof UniPopup>>()
+const shutdownDialogRef = ref<InstanceType<typeof AppDialog>>()
 
-const openAddShutdown = () => {
+function openAddShutdown() {
   editingShutdown.value = {
-    time: '00:00',
-    daysOfWeek: [...ALL_WEEK_DAYS],
+    time: '22:00',
+    daysOfWeek: [1, 2, 3, 4, 5],
     isEnabled: true,
     description: '',
   }
   editingShutdownIndex.value = -1
-  shutdownPopupRef.value?.open()
+  shutdownDialogRef.value?.open()
 }
 
-const openEditShutdown = (index: number) => {
+function openEditShutdown(index: number) {
   const item = editForm.value.scheduledShutdowns[index]
   if (item) {
     editingShutdown.value = JSON.parse(JSON.stringify(item))
     editingShutdownIndex.value = index
-    shutdownPopupRef.value?.open()
+    shutdownDialogRef.value?.open()
   }
 }
 
-const deleteShutdown = (index: number) => {
+function deleteShutdown(index: number) {
   uni.showModal({
     title: '确认删除',
     content: '删除该定时关机？',
+    confirmColor: '#dc2626',
     success: (res) => {
       if (res.confirm) {
         editForm.value.scheduledShutdowns.splice(index, 1)
@@ -591,20 +379,18 @@ const deleteShutdown = (index: number) => {
   })
 }
 
-const saveShutdown = () => {
-  const item: ScheduledShutdownTime = {
-    time: editingShutdown.value.time || '00:00',
-    daysOfWeek: editingShutdown.value.daysOfWeek || [],
-    isEnabled: editingShutdown.value.isEnabled ?? true,
-    description: editingShutdown.value.description?.trim() || '',
-  }
-  if (!item.time) {
-    uni.showToast({ title: '请选择关机时间', icon: 'none' })
-    return
-  }
-  if (!item.daysOfWeek || item.daysOfWeek.length === 0) {
+function saveShutdown() {
+  const days = editingShutdown.value.daysOfWeek || []
+  if (days.length === 0) {
     uni.showToast({ title: '请至少选择一天', icon: 'none' })
     return
+  }
+
+  const item: ScheduledShutdownTime = {
+    time: editingShutdown.value.time || '22:00',
+    daysOfWeek: [...days].sort(),
+    isEnabled: editingShutdown.value.isEnabled ?? true,
+    description: editingShutdown.value.description?.trim() || '',
   }
 
   if (editingShutdownIndex.value >= 0) {
@@ -613,48 +399,52 @@ const saveShutdown = () => {
   else {
     editForm.value.scheduledShutdowns.push(item)
   }
-  shutdownPopupRef.value?.close()
+  shutdownDialogRef.value?.close()
 }
 
-const toggleShutdownDayOfWeek = (day: number) => {
-  const days = editingShutdown.value.daysOfWeek || []
-  const index = days.indexOf(day)
-  if (index >= 0) {
-    days.splice(index, 1)
-  }
-  else {
-    days.push(day)
-    days.sort()
-  }
+// ============ 更新设置 ============
+const actionOptions = [
+  { label: '锁定屏幕', value: RemoteActionType.LockScreen },
+  { label: '关闭电脑', value: RemoteActionType.Shutdown },
+]
+const channelOptions = [
+  { label: '稳定版', value: 'stable' },
+  { label: '测试版', value: 'beta' },
+]
+
+function onActionChange(value: number | string) {
+  editForm.value.actionOnTimeLimit = Number(value)
 }
 
-const handleShutdownTimeChange = (e: any) => editingShutdown.value.time = e.detail.value
-const handleShutdownDescriptionChange = (e: any) => editingShutdown.value.description = e.detail.value
-const handleShutdownItemEnabledChange = (e: any) => editingShutdown.value.isEnabled = e.detail.value
-const handleEnableScheduledShutdownChange = (e: any) => editForm.value.enableScheduledShutdown = e.detail.value
+function onChannelChange(value: number | string) {
+  editForm.value.updateChannel = value === 'beta' ? 'beta' : 'stable'
+}
+
+const pendingUpdateVersion = computed(() => selectedDevice.value?.pendingUpdateVersion || '')
+const lastUpdateError = computed(() => selectedDevice.value?.lastUpdateError || '')
 
 // ============ 修改管理员密码 ============
-const passwordPopupRef = ref<InstanceType<typeof UniPopup>>()
+const passwordDialogRef = ref<InstanceType<typeof AppDialog>>()
+const changingPassword = ref(false)
 const passwordForm = ref({
   currentPassword: '',
   newPassword: '',
   confirmPassword: '',
 })
 
-const openChangePassword = () => {
+function openChangePassword() {
   passwordForm.value = {
     currentPassword: '',
     newPassword: '',
     confirmPassword: '',
   }
-  passwordPopupRef.value?.open()
+  passwordDialogRef.value?.open()
 }
 
-const handleCurrentPasswordChange = (e: any) => passwordForm.value.currentPassword = e.detail.value
-const handleNewPasswordChange = (e: any) => passwordForm.value.newPassword = e.detail.value
-const handleConfirmPasswordChange = (e: any) => passwordForm.value.confirmPassword = e.detail.value
-
-const submitChangePassword = async () => {
+async function submitChangePassword() {
+  if (changingPassword.value) {
+    return
+  }
   if (!passwordForm.value.currentPassword) {
     uni.showToast({ title: '请输入当前密码', icon: 'none' })
     return
@@ -669,719 +459,495 @@ const submitChangePassword = async () => {
   }
 
   // 等电脑校验当前密码后再决定是否关闭弹窗
-  const result = await changePassword(passwordForm.value.currentPassword, passwordForm.value.newPassword)
-  if (result.success) {
-    passwordForm.value = {
-      currentPassword: '',
-      newPassword: '',
-      confirmPassword: '',
-    }
-    passwordPopupRef.value?.close()
+  changingPassword.value = true
+  let changed = false
+  try {
+    const result = await changePassword(passwordForm.value.currentPassword, passwordForm.value.newPassword)
+    changed = result.success
+  }
+  finally {
+    changingPassword.value = false
+  }
+
+  if (changed) {
+    passwordDialogRef.value?.close()
   }
 }
 </script>
 
 <template>
-  <view class="rounded-2xl bg-white p-6 shadow-lg">
-    <view class="mb-4 flex items-center justify-between">
-      <text class="text-xl font-bold text-gray-800">配置管理</text>
-      <button
-        v-if="!appStore.isConfigEditing"
-        class="rounded-lg bg-indigo-100 px-4 py-2 text-sm font-medium text-indigo-600 transition-opacity active:opacity-70"
-        @tap="enterEditMode"
-      >
-        编辑
-      </button>
-      <button
-        v-else
-        class="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-600 transition-opacity active:opacity-70"
-        @tap="cancelEdit"
-      >
-        取消
-      </button>
-    </view>
+  <view>
+    <PageHeader
+      title="设置"
+      :description="`${selectedDevice?.deviceId || ''} 的默认规则，保存后在电脑上立即生效`"
+    />
 
-    <!-- 激活场景覆盖提示 -->
-    <view
-      v-if="activeScenario"
-      class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800"
-    >
+    <!-- 启用了场景时，每日时长和时段以场景为准 -->
+    <view v-if="activeScenario" class="app-note mt-7">
+      <AppIcon name="info" />
       <text>
-        当前已激活场景「{{ activeScenario.name }}」，每日时长、允许时段与超时策略暂以该场景为准；以下为全局默认配置（关闭场景后生效）。
+        这台电脑现在用的是场景“{{ activeScenario.name }}”，每天可用多久、哪些时段能用以场景为准。这里改的是默认规则，停用场景后生效。
       </text>
     </view>
 
-    <view class="space-y-5">
-      <!-- 每日时长限制 -->
-      <view class="flex flex-col gap-2">
-        <text class="text-sm font-medium text-gray-700">每日时长限制（1-1440）</text>
-        <view class="flex items-center gap-3">
-          <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-            {{ appStore.appConfig.maxDailyMinutes }} 分钟
+    <view
+      class="
+        mt-7 grid grid-cols-1 gap-4
+        lg:grid-cols-2
+      "
+    >
+      <!-- 使用时间 -->
+      <PanelCard title="使用时间" description="每天能用多久、什么时候能用">
+        <AppSwitchRow v-model="editForm.enableDailyLimit" label="限制每天的时长" hint="用满当天的时长后执行超时动作" />
+
+        <NativeTag
+          tag="label"
+          class="field-row" :class="!editForm.enableDailyLimit ? `opacity-50` : ''"
+        >
+          <text class="field-label">每天可用</text>
+          <NumberField
+            v-model="editForm.maxDailyMinutes"
+            unit="分钟"
+            :min="limits.maxDailyMinutes.min"
+            :max="limits.maxDailyMinutes.max"
+            :fallback="limits.maxDailyMinutes.default"
+            :disabled="!editForm.enableDailyLimit"
+          />
+        </NativeTag>
+
+        <AppSwitchRow v-model="editForm.enableTimeSlotLimit" label="限制使用的时段" hint="只在下面的时段里可以用" />
+
+        <view class="field-stack">
+          <view class="flex flex-wrap items-center justify-between gap-3">
+            <text class="field-label">允许使用的时段</text>
+            <AppButton small @click="openAddTimeSlot">
+              <AppIcon name="plus" :size="16" />
+              添加时段
+            </AppButton>
+          </view>
+
+          <text v-if="!editForm.allowedTimeSlots.length" class="empty-box mt-3">
+            还没有时段{{ editForm.enableTimeSlotLimit ? '，开了时段限制后将无时段可用' : '' }}
           </text>
-          <input
-            v-else
-            type="number"
-            :value="editForm.maxDailyMinutes"
-            class="rounded-lg border border-gray-300 px-3 py-0"
-            @input="handleMaxDailyMinutesChange"
-            @blur="handleMaxDailyMinutesBlur"
-          >
-          <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">分钟</text>
-        </view>
-      </view>
-
-      <!-- 启用每日时长限制 -->
-      <view class="flex items-center justify-between py-2">
-        <text class="text-sm font-medium text-gray-700">启用每日时长限制</text>
-        <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-          {{ appStore.appConfig.enableDailyLimit ? '是' : '否' }}
-        </text>
-        <switch
-          v-else
-          :checked="editForm.enableDailyLimit"
-          color="#667eea"
-          @change="handleEnableDailyLimitChange"
-        />
-      </view>
-
-      <!-- 启用时段限制 -->
-      <view class="flex items-center justify-between py-2">
-        <text class="text-sm font-medium text-gray-700">启用时段限制</text>
-        <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-          {{ appStore.appConfig.enableTimeSlotLimit ? '是' : '否' }}
-        </text>
-        <switch
-          v-else
-          :checked="editForm.enableTimeSlotLimit"
-          color="#667eea"
-          @change="handleEnableTimeSlotLimitChange"
-        />
-      </view>
-
-      <!-- 允许使用时段列表（始终可见，便于预配置） -->
-      <view class="flex flex-col gap-2">
-        <view class="flex items-center justify-between">
-          <view class="flex items-center gap-2">
-            <text class="text-sm font-medium text-gray-700">允许使用时段</text>
-            <text
-              v-if="!(appStore.isConfigEditing ? editForm.enableTimeSlotLimit : appStore.appConfig.enableTimeSlotLimit)"
-              class="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-400"
+          <view v-else class="mt-3 space-y-2">
+            <view
+              v-for="(slot, index) in editForm.allowedTimeSlots"
+              :key="index"
+              class="list-row"
             >
-              未启用
-            </text>
+              <view class="min-w-0 flex-1">
+                <text class="t-body block font-medium">{{ slot.startTime }} – {{ slot.endTime }}</text>
+                <text class="t-small muted block truncate">{{ formatDaysOfWeek(slot.daysOfWeek) }}{{ slot.description ? ` · ${slot.description}` : '' }}</text>
+              </view>
+              <view class="flex shrink-0 gap-0.5">
+                <NativeTag tag="button" type="button" class="icon-btn" aria-label="编辑时段" @click="openEditTimeSlot(index)">
+                  <AppIcon name="pencil" :size="18" />
+                </NativeTag>
+                <NativeTag
+                  tag="button" type="button" class="icon-btn text-red-600" aria-label="删除时段" @click="deleteTimeSlot(index)"
+                >
+                  <AppIcon name="trash-2" :size="18" />
+                </NativeTag>
+              </view>
+            </view>
           </view>
-          <button
-            v-if="appStore.isConfigEditing"
-            class="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white"
-            @tap="openAddTimeSlot"
-          >
-            + 添加时段
-          </button>
+        </view>
+      </PanelCard>
+
+      <!-- 超时与提醒 -->
+      <PanelCard title="超时与提醒" description="用满时长之后电脑怎么处理">
+        <view class="field-row">
+          <text class="field-label">超时动作</text>
+          <AppSegmented :model-value="editForm.actionOnTimeLimit" :options="actionOptions" label="超时动作" @update:model-value="onActionChange" />
         </view>
 
-        <view v-if="(appStore.isConfigEditing ? editForm.allowedTimeSlots : appStore.appConfig.allowedTimeSlots || []).length === 0" class="py-3 text-center text-sm text-gray-400">
-          <text>暂无时段</text>
-        </view>
-        <view v-else class="space-y-2">
-          <view
-            v-for="(slot, index) in (appStore.isConfigEditing ? editForm.allowedTimeSlots : appStore.appConfig.allowedTimeSlots || [])"
-            :key="index"
-            class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"
-          >
-            <view class="flex-1">
-              <text class="text-sm font-semibold text-gray-800">{{ slot.startTime }} - {{ slot.endTime }}</text>
-              <text class="ml-2 text-xs text-gray-500">{{ formatDaysOfWeek(slot.daysOfWeek) }}</text>
-              <text v-if="slot.description" class="mt-0.5 block text-xs text-gray-400">{{ slot.description }}</text>
-            </view>
-            <view v-if="appStore.isConfigEditing" class="flex gap-2">
-              <button class="text-xs text-orange-500" @tap="openEditTimeSlot(index)">编辑</button>
-              <button class="text-xs text-red-500" @tap="deleteTimeSlot(index)">删除</button>
-            </view>
+        <NativeTag tag="label" class="field-row">
+          <view class="min-w-0">
+            <text class="field-label">超时前提醒</text>
+            <text class="field-hint">提前这么多秒弹出提醒，0 表示不提醒</text>
           </view>
-        </view>
-      </view>
+          <NumberField
+            v-model="editForm.timeLimitWarningSeconds"
+            unit="秒"
+            :min="limits.timeLimitWarningSeconds.min"
+            :max="limits.timeLimitWarningSeconds.max"
+            :fallback="limits.timeLimitWarningSeconds.default"
+          />
+        </NativeTag>
+
+        <NativeTag tag="label" class="field-row">
+          <view class="min-w-0">
+            <text class="field-label">超时后倒计时</text>
+            <text class="field-hint">给孩子保存东西的时间，0 表示立即执行</text>
+          </view>
+          <NumberField
+            v-model="editForm.timeLimitActionDelaySeconds"
+            unit="秒"
+            :min="limits.timeLimitActionDelaySeconds.min"
+            :max="limits.timeLimitActionDelaySeconds.max"
+            :fallback="limits.timeLimitActionDelaySeconds.default"
+          />
+        </NativeTag>
+
+        <NativeTag tag="label" class="field-row">
+          <view class="min-w-0">
+            <text class="field-label">空闲多久不算使用</text>
+            <text class="field-hint">没有鼠标键盘操作超过这么久就暂停计时，0 表示不启用</text>
+          </view>
+          <NumberField
+            v-model="editForm.idleTimeoutSeconds"
+            unit="秒"
+            :min="limits.idleTimeoutSeconds.min"
+            :max="limits.idleTimeoutSeconds.max"
+            :fallback="limits.idleTimeoutSeconds.default"
+          />
+        </NativeTag>
+
+        <NativeTag tag="label" class="field-row">
+          <view class="min-w-0">
+            <text class="field-label">检查间隔</text>
+            <text class="field-hint">多久检查一次前台程序，越短越及时</text>
+          </view>
+          <NumberField
+            v-model="editForm.monitorIntervalSeconds"
+            unit="秒"
+            :min="limits.monitorIntervalSeconds.min"
+            :max="limits.monitorIntervalSeconds.max"
+            :fallback="limits.monitorIntervalSeconds.default"
+          />
+        </NativeTag>
+      </PanelCard>
 
       <!-- 程序阻止 -->
-      <view class="flex items-center justify-between py-2">
-        <text class="text-sm font-medium text-gray-700">启用程序阻止</text>
-        <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-          {{ appStore.appConfig.enableAppBlocking ? '是' : '否' }}
-        </text>
-        <switch
-          v-else
-          :checked="editForm.enableAppBlocking"
-          color="#667eea"
-          @change="handleEnableAppBlockingChange"
-        />
-      </view>
+      <PanelCard title="程序阻止" description="这些程序在这台电脑上打不开">
+        <AppSwitchRow v-model="editForm.enableAppBlocking" label="禁用列表里的程序" hint="关掉后下面的列表暂不生效" />
 
-      <!-- 全局禁用程序列表 -->
-      <view class="flex flex-col gap-2">
-        <view class="flex items-center justify-between gap-2">
-          <text class="text-sm font-medium text-gray-700">禁用程序</text>
-          <view v-if="appStore.isConfigEditing" class="flex gap-2">
-            <button
-              class="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white"
-              @tap="openAppUsageSelector"
-            >
-              + 从统计添加
-            </button>
-            <button
-              class="rounded-lg bg-red-500 px-3 py-1.5 text-xs font-medium text-white"
-              @tap="openAddBlockedApp"
-            >
-              + 手动添加
-            </button>
-          </view>
-        </view>
-
-        <view v-if="(appStore.isConfigEditing ? editForm.blockedApps : appStore.appConfig.blockedApps || []).length === 0" class="py-3 text-center text-sm text-gray-400">
-          <text>暂无禁用程序</text>
-        </view>
-        <view v-else class="space-y-2">
-          <view
-            v-for="(app, index) in (appStore.isConfigEditing ? editForm.blockedApps : appStore.appConfig.blockedApps || [])"
-            :key="`${app.processName}-${index}`"
-            class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"
-            :class="!app.isEnabled ? 'opacity-60' : ''"
-          >
-            <view class="flex-1 pr-2">
-              <view class="flex items-center gap-2">
-                <text class="text-sm font-semibold text-gray-800">{{ app.name }}</text>
-                <text v-if="app.blockCount > 0" class="rounded bg-red-50 px-1.5 py-0.5 text-xs text-red-500">
-                  已阻止 {{ app.blockCount }} 次
-                </text>
-              </view>
-              <text class="block text-xs text-gray-500">{{ app.processName }}</text>
-              <text v-if="app.executablePath" class="block truncate text-xs text-gray-400">{{ app.executablePath }}</text>
+        <view class="field-stack">
+          <view class="flex flex-wrap items-center justify-between gap-3">
+            <text class="field-label">禁用的程序</text>
+            <view class="flex flex-wrap items-center gap-3">
+              <AppButton small @click="appUsagePickerRef?.open()">
+                <AppIcon name="chart-column" :size="16" />
+                从使用记录添加
+              </AppButton>
+              <AppButton small @click="openAddBlockedApp">
+                <AppIcon name="plus" :size="16" />
+                手动添加
+              </AppButton>
             </view>
-            <view class="flex items-center gap-2">
-              <text class="text-xs" :class="app.isEnabled ? 'text-green-600' : 'text-gray-400'">
-                {{ app.isEnabled ? '启用' : '停用' }}
-              </text>
-              <view v-if="appStore.isConfigEditing" class="flex gap-2">
-                <button class="text-xs text-orange-500" @tap="openEditBlockedApp(index)">编辑</button>
-                <button class="text-xs text-red-500" @tap="deleteBlockedApp(index)">删除</button>
+          </view>
+
+          <text v-if="!editForm.blockedApps.length" class="empty-box mt-3">
+            还没有禁用的程序
+          </text>
+          <view v-else class="mt-3 space-y-2">
+            <view
+              v-for="(app, index) in editForm.blockedApps"
+              :key="`${app.processName}-${index}`"
+              class="list-row"
+              :class="!app.isEnabled ? 'opacity-60' : ''"
+            >
+              <AppLogoTile :name="app.name" :process-name="app.processName" />
+              <view class="min-w-0 flex-1">
+                <view class="flex flex-wrap items-center gap-2">
+                  <text class="t-body font-medium">{{ app.name }}</text>
+                  <text v-if="app.blockCount > 0" class="t-small text-red-600">已阻止 {{ app.blockCount }} 次</text>
+                  <text v-if="!app.isEnabled" class="t-small muted">已停用</text>
+                </view>
+                <text class="t-small muted block truncate font-mono">{{ app.processName }}</text>
+              </view>
+              <view class="flex shrink-0 gap-0.5">
+                <NativeTag tag="button" type="button" class="icon-btn" aria-label="编辑" @click="openEditBlockedApp(index)">
+                  <AppIcon name="pencil" :size="18" />
+                </NativeTag>
+                <NativeTag
+                  tag="button" type="button" class="icon-btn text-red-600" aria-label="删除" @click="deleteBlockedApp(index)"
+                >
+                  <AppIcon name="trash-2" :size="18" />
+                </NativeTag>
               </view>
             </view>
           </view>
         </view>
-      </view>
-
-      <!-- 监控间隔 -->
-      <view class="flex flex-col gap-2">
-        <text class="text-sm font-medium text-gray-700">监控间隔（1-60 秒）</text>
-        <view class="flex items-center gap-3">
-          <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-            {{ appStore.appConfig.monitorIntervalSeconds }} 秒
-          </text>
-          <input
-            v-else
-            type="number"
-            :value="editForm.monitorIntervalSeconds"
-            class="rounded-lg border border-gray-300 px-3 py-0"
-            @input="handleMonitorIntervalChange"
-            @blur="handleMonitorIntervalBlur"
-          >
-          <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">秒</text>
-        </view>
-      </view>
-
-      <!-- 超时动作 -->
-      <view class="flex flex-col gap-2">
-        <text class="text-sm font-medium text-gray-700">超时动作</text>
-        <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-          {{ appStore.appConfig.actionOnTimeLimit === 0 ? '锁定屏幕' : '关闭电脑' }}
-        </text>
-        <picker
-          v-else
-          mode="selector"
-          :range="['锁定屏幕', '关闭电脑']"
-          :value="editForm.actionOnTimeLimit"
-          @change="handleActionOnLimitChange"
-        >
-          <view class="flex items-center justify-between rounded-lg border-2 border-gray-200 bg-white px-4 py-3">
-            <text class="text-gray-800">{{ actionText }}</text>
-            <text class="text-gray-400">▼</text>
-          </view>
-        </picker>
-      </view>
-
-      <!-- 超时前提醒 -->
-      <view class="flex flex-col gap-2">
-        <text class="text-sm font-medium text-gray-700">超时前提醒（0-600 秒）</text>
-        <view class="flex items-center gap-3">
-          <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-            {{ appStore.appConfig.timeLimitWarningSeconds }} 秒
-          </text>
-          <input
-            v-else
-            type="number"
-            :value="editForm.timeLimitWarningSeconds"
-            class="rounded-lg border border-gray-300 px-3 py-0"
-            @input="handleWarningSecondsChange"
-            @blur="handleWarningSecondsBlur"
-          >
-          <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">秒（0表示不提醒）</text>
-        </view>
-      </view>
-
-      <!-- 执行倒计时 -->
-      <view class="flex flex-col gap-2">
-        <text class="text-sm font-medium text-gray-700">执行倒计时（0-3600 秒）</text>
-        <view class="flex items-center gap-3">
-          <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-            {{ appStore.appConfig.timeLimitActionDelaySeconds }} 秒
-            <text class="text-xs text-gray-500">
-              ({{ appStore.appConfig.timeLimitActionDelaySeconds === 0 ? '立即执行' : '超时后弹窗倒计时' }})
-            </text>
-          </text>
-          <input
-            v-else
-            type="number"
-            :value="editForm.timeLimitActionDelaySeconds"
-            class="rounded-lg border border-gray-300 px-3 py-0"
-            @input="handleActionDelayChange"
-            @blur="handleActionDelayBlur"
-          >
-          <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">秒（0表示立即执行）</text>
-        </view>
-      </view>
-
-      <!-- 空闲检测 -->
-      <view class="flex flex-col gap-2">
-        <text class="text-sm font-medium text-gray-700">空闲不计入（0-3600 秒）</text>
-        <view class="flex items-center gap-3">
-          <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-            {{ appStore.appConfig.idleTimeoutSeconds }} 秒
-            <text class="text-xs text-gray-500">
-              ({{ appStore.appConfig.idleTimeoutSeconds === 0 ? '不启用' : '无输入超过该时间暂停统计' }})
-            </text>
-          </text>
-          <input
-            v-else
-            type="number"
-            :value="editForm.idleTimeoutSeconds"
-            class="rounded-lg border border-gray-300 px-3 py-0"
-            @input="handleIdleTimeoutChange"
-            @blur="handleIdleTimeoutBlur"
-          >
-          <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">秒（0表示不启用）</text>
-        </view>
-      </view>
+      </PanelCard>
 
       <!-- 定时关机 -->
-      <view class="border-t border-gray-100 pt-4">
-        <view class="flex items-center justify-between py-2">
-          <text class="text-sm font-medium text-gray-700">定时关机</text>
-          <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-            {{ appStore.appConfig.enableScheduledShutdown ? '已启用' : '未启用' }}
-          </text>
-          <switch
-            v-else
-            :checked="editForm.enableScheduledShutdown"
-            color="#667eea"
-            @change="handleEnableScheduledShutdownChange"
+      <PanelCard title="定时关机" description="到了设定的时间，电脑必须关机">
+        <AppSwitchRow v-model="editForm.enableScheduledShutdown" label="定时关机" hint="到点强制关机，关机失败会立刻重试" />
+
+        <NativeTag tag="label" class="field-row">
+          <view class="min-w-0">
+            <text class="field-label">开机宽限</text>
+            <text class="field-hint">开机后先留这么久，再执行定时关机，0 表示不等</text>
+          </view>
+          <NumberField
+            v-model="editForm.scheduledShutdownGraceSeconds"
+            unit="秒"
+            :min="limits.scheduledShutdownGraceSeconds.min"
+            :max="limits.scheduledShutdownGraceSeconds.max"
+            :fallback="limits.scheduledShutdownGraceSeconds.default"
           />
-        </view>
+        </NativeTag>
 
-        <view class="mt-2 flex flex-col gap-2">
-          <view class="flex items-center gap-3">
-            <text class="w-28 shrink-0 text-sm font-medium text-gray-700">开机宽限（0-300）</text>
-            <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-              {{ appStore.appConfig.scheduledShutdownGraceSeconds }} 秒
-            </text>
-            <input
-              v-else
-              type="number"
-              :value="editForm.scheduledShutdownGraceSeconds"
-              class="rounded-lg border border-gray-300 px-3 py-0"
-              @input="handleShutdownGraceChange"
-              @blur="handleShutdownGraceBlur"
-            >
-            <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">秒（0表示立即）</text>
+        <view class="field-stack">
+          <view class="flex flex-wrap items-center justify-between gap-3">
+            <text class="field-label">关机时间</text>
+            <AppButton small @click="openAddShutdown">
+              <AppIcon name="plus" :size="16" />
+              添加时间
+            </AppButton>
           </view>
 
-          <view class="flex items-center justify-between">
-            <view class="flex items-center gap-2">
-              <text class="text-sm font-medium text-gray-700">关机时间</text>
-              <text
-                v-if="!(appStore.isConfigEditing ? editForm.enableScheduledShutdown : appStore.appConfig.enableScheduledShutdown)"
-                class="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-400"
-              >
-                未启用
-              </text>
-            </view>
-            <button
-              v-if="appStore.isConfigEditing"
-              class="rounded-lg bg-red-500 px-3 py-1.5 text-xs font-medium text-white"
-              @tap="openAddShutdown"
-            >
-              + 添加时间
-            </button>
-          </view>
-
-          <view v-if="(appStore.isConfigEditing ? editForm.scheduledShutdowns : appStore.appConfig.scheduledShutdowns || []).length === 0" class="py-3 text-center text-sm text-gray-400">
-            <text>暂无定时关机</text>
-          </view>
-          <view v-else class="space-y-2">
+          <text
+            v-if="!editForm.scheduledShutdowns.length" class="empty-box mt-3"
+          >
+            还没有定时关机时间
+          </text>
+          <view v-else class="mt-3 space-y-2">
             <view
-              v-for="(item, index) in (appStore.isConfigEditing ? editForm.scheduledShutdowns : appStore.appConfig.scheduledShutdowns || [])"
+              v-for="(item, index) in editForm.scheduledShutdowns"
               :key="index"
-              class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"
+              class="list-row"
               :class="!item.isEnabled ? 'opacity-60' : ''"
             >
-              <view class="flex-1">
-                <text class="text-sm font-semibold text-gray-800">{{ item.time }}</text>
-                <text class="ml-2 text-xs text-gray-500">{{ formatDaysOfWeek(item.daysOfWeek) }}</text>
-                <text v-if="item.description" class="ml-2 text-xs text-gray-400">{{ item.description }}</text>
+              <view class="min-w-0 flex-1">
+                <text class="t-body block font-mono font-medium">{{ item.time }}</text>
+                <text class="t-small muted block truncate">{{ formatDaysOfWeek(item.daysOfWeek) }}{{ item.description ? ` · ${item.description}` : '' }}</text>
               </view>
-              <view class="flex items-center gap-2">
-                <text class="text-xs" :class="item.isEnabled ? 'text-green-600' : 'text-gray-400'">
-                  {{ item.isEnabled ? '启用' : '停用' }}
-                </text>
-                <view v-if="appStore.isConfigEditing" class="flex gap-2">
-                  <button class="text-xs text-orange-500" @tap="openEditShutdown(index)">编辑</button>
-                  <button class="text-xs text-red-500" @tap="deleteShutdown(index)">删除</button>
-                </view>
+              <view class="flex shrink-0 items-center gap-0.5">
+                <text v-if="!item.isEnabled" class="t-small muted mr-2">已停用</text>
+                <NativeTag tag="button" type="button" class="icon-btn" aria-label="编辑" @click="openEditShutdown(index)">
+                  <AppIcon name="pencil" :size="18" />
+                </NativeTag>
+                <NativeTag
+                  tag="button" type="button" class="icon-btn text-red-600" aria-label="删除" @click="deleteShutdown(index)"
+                >
+                  <AppIcon name="trash-2" :size="18" />
+                </NativeTag>
               </view>
             </view>
           </view>
         </view>
-      </view>
+      </PanelCard>
 
-      <!-- 自动更新设置 -->
-      <view class="space-y-4 border-t border-gray-100 pt-4">
-        <view class="flex items-center justify-between">
-          <text class="text-base font-semibold text-gray-800">自动更新设置</text>
-          <button
-            class="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-600"
-            @tap="checkUpdate"
-          >
-            立即检查更新
-          </button>
+      <!-- 自动更新 -->
+      <PanelCard title="自动更新" description="电脑端自己检查、下载新版本，下次启动时完成升级">
+        <template #action>
+          <AppButton small :disabled="!supportsTypedCommands" @click="checkUpdate">
+            <AppIcon name="refresh-cw" :size="16" />
+            检查更新
+          </AppButton>
+        </template>
+
+        <view class="t-small space-y-0.5">
+          <view>当前版本 {{ selectedDevice?.version || '-' }}</view>
+          <view v-if="pendingUpdateVersion" class="text-emerald-700">
+            新版本 {{ pendingUpdateVersion }} 已下载，电脑下次启动时自动升级
+          </view>
+          <view v-if="lastUpdateError" class="text-amber-700">
+            自动更新失败：{{ lastUpdateError }}
+          </view>
+          <view v-if="!supportsTypedCommands" class="text-amber-700">
+            这台电脑的客户端版本过低，远程检查更新需要先升级电脑端。
+          </view>
         </view>
 
-        <view class="flex items-center justify-between py-1">
-          <text class="text-sm font-medium text-gray-700">自动检查更新</text>
-          <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-            {{ appStore.appConfig.autoCheckUpdate ? '是' : '否' }}
-          </text>
-          <switch
-            v-else
-            :checked="editForm.autoCheckUpdate"
-            color="#667eea"
-            @change="handleAutoCheckUpdateChange"
+        <view class="mt-2">
+          <AppSwitchRow v-model="editForm.autoCheckUpdate" label="自动检查更新" hint="发现新版本后在后台下载，不打扰孩子" />
+
+          <NativeTag
+            tag="label"
+            class="field-row" :class="!editForm.autoCheckUpdate ? `opacity-50` : ''"
+          >
+            <text class="field-label">检查间隔</text>
+            <NumberField
+              v-model="editForm.updateCheckIntervalMinutes"
+              unit="分钟"
+              :min="limits.updateCheckIntervalMinutes.min"
+              :max="limits.updateCheckIntervalMinutes.max"
+              :fallback="limits.updateCheckIntervalMinutes.default"
+              :disabled="!editForm.autoCheckUpdate"
+            />
+          </NativeTag>
+
+          <view class="field-row">
+            <text class="field-label">更新通道</text>
+            <AppSegmented :model-value="editForm.updateChannel" :options="channelOptions" label="更新通道" @update:model-value="onChannelChange" />
+          </view>
+        </view>
+      </PanelCard>
+
+      <!-- 安全 -->
+      <PanelCard title="安全" description="电脑上打开家长控制时要输入的密码">
+        <view class="field-row">
+          <view class="min-w-0">
+            <text class="field-label">客户端管理员密码</text>
+            <text class="field-hint">
+              {{ supportsTypedCommands ? '修改时要先输入当前密码，由电脑验证' : '这台电脑的客户端版本过低，请在电脑上修改密码' }}
+            </text>
+          </view>
+          <AppButton class="shrink-0" :disabled="!supportsTypedCommands" @click="openChangePassword">
+            <AppIcon name="key-round" :size="16" />
+            修改密码
+          </AppButton>
+        </view>
+      </PanelCard>
+    </view>
+
+    <!-- 有未保存的修改时出现。手机上在底部标签栏上方，电脑上浮在内容底部居中 -->
+    <view
+      v-if="isDirty"
+      class="save-bar"
+      :class="keyboardOpen ? 'bottom-0' : ''"
+    >
+      <view class="save-bar__inner">
+        <view class="flex min-w-0 items-center gap-2">
+          <AppIcon name="circle-alert" :size="20" class="text-amber-500" />
+          <text class="t-body truncate">有没保存的修改</text>
+        </view>
+        <view class="flex shrink-0 items-center gap-1">
+          <AppButton :disabled="saving" @click="discardChanges">
+            放弃
+          </AppButton>
+          <AppButton kind="primary" :disabled="saving" @click="handleSave">
+            {{ saving ? '正在保存…' : '保存设置' }}
+          </AppButton>
+        </view>
+      </view>
+    </view>
+
+    <!-- 时段编辑 -->
+    <TimeSlotDialog ref="timeSlotDialogRef" @save="onTimeSlotSave" />
+
+    <!-- 禁用程序编辑 -->
+    <AppDialog
+      ref="blockedAppDialogRef"
+      :title="editingBlockedAppIndex >= 0 ? '编辑禁用程序' : '添加禁用程序'"
+      :confirm-text="editingBlockedAppIndex >= 0 ? '保存' : '添加'"
+      @confirm="saveBlockedApp"
+      @close="blockedAppDialogRef?.close()"
+    >
+      <view class="space-y-5">
+        <view class="field">
+          <label for="blocked-name">程序名称</label>
+          <NativeTag
+            id="blocked-name"
+            tag="input"
+            type="text"
+            :value="editingBlockedApp.name"
+            placeholder="显示用的名字，例如 微信"
+            @input="editingBlockedApp.name = valueOf($event)"
+          />
+        </view>
+        <view class="field">
+          <label for="blocked-process">进程名</label>
+          <NativeTag
+            id="blocked-process"
+            tag="input"
+            type="text"
+            class="font-mono"
+            :value="editingBlockedApp.processName"
+            placeholder="不带 .exe，例如 Weixin"
+            @input="editingBlockedApp.processName = valueOf($event)"
+          />
+        </view>
+        <view class="field">
+          <label for="blocked-path">程序路径</label>
+          <NativeTag
+            id="blocked-path"
+            tag="input"
+            type="text"
+            class="font-mono"
+            :value="editingBlockedApp.executablePath"
+            placeholder="可不填，用来精确匹配"
+            @input="editingBlockedApp.executablePath = valueOf($event)"
+          />
+        </view>
+        <AppSwitchRow v-model="editingBlockedApp.isEnabled" label="禁用这个程序" />
+      </view>
+    </AppDialog>
+
+    <!-- 从使用记录选择 -->
+    <AppUsagePicker ref="appUsagePickerRef" @select="selectAppFromUsage" />
+
+    <!-- 定时关机编辑 -->
+    <AppDialog
+      ref="shutdownDialogRef"
+      :title="editingShutdownIndex >= 0 ? '编辑定时关机' : '添加定时关机'"
+      :confirm-text="editingShutdownIndex >= 0 ? '保存' : '添加'"
+      @confirm="saveShutdown"
+      @close="shutdownDialogRef?.close()"
+    >
+      <view class="space-y-5">
+        <AppTimeField :model-value="editingShutdown.time || ''" label="关机时间" @update:model-value="editingShutdown.time = $event" />
+
+        <AppWeekDayPicker
+          :model-value="editingShutdown.daysOfWeek || []"
+          @update:model-value="editingShutdown.daysOfWeek = $event"
+        />
+
+        <view class="field">
+          <label for="shutdown-note">备注</label>
+          <NativeTag
+            id="shutdown-note"
+            tag="input"
+            type="text"
+            :value="editingShutdown.description"
+            placeholder="可不填"
+            @input="editingShutdown.description = valueOf($event)"
           />
         </view>
 
-        <view class="flex flex-col gap-2">
-          <text class="text-sm font-medium text-gray-700">检查间隔（1-1440 分钟）</text>
-          <view class="flex items-center gap-3">
-            <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-              {{ appStore.appConfig.updateCheckIntervalMinutes }} 分钟
-            </text>
-            <input
-              v-else
-              type="number"
-              :value="editForm.updateCheckIntervalMinutes"
-              class="rounded-lg border border-gray-300 px-3 py-0"
-              @input="handleUpdateIntervalChange"
-              @blur="handleUpdateIntervalBlur"
-            >
-            <text v-if="appStore.isConfigEditing" class="whitespace-nowrap text-sm text-gray-500">分钟</text>
-          </view>
-        </view>
+        <AppSwitchRow v-model="editingShutdown.isEnabled" label="启用这个时间" />
+      </view>
+    </AppDialog>
 
-        <view class="flex flex-col gap-2">
-          <text class="text-sm font-medium text-gray-700">更新通道</text>
-          <text v-if="!appStore.isConfigEditing" class="text-gray-800">
-            {{ updateChannelText }}
-          </text>
-          <picker
-            v-else
-            mode="selector"
-            :range="['稳定版', '测试版']"
-            :value="updateChannelIndex"
-            @change="handleUpdateChannelChange"
-          >
-            <view class="flex items-center justify-between rounded-lg border-2 border-gray-200 bg-white px-4 py-3">
-              <text class="text-gray-800">{{ updateChannelText }}</text>
-              <text class="text-gray-400">▼</text>
-            </view>
-          </picker>
+    <!-- 修改管理员密码 -->
+    <AppDialog
+      ref="passwordDialogRef"
+      title="修改管理员密码"
+      description="电脑会先核对当前密码，核对通过才会改。"
+      confirm-text="修改密码"
+      :busy="changingPassword"
+      @confirm="submitChangePassword"
+      @close="passwordDialogRef?.close()"
+    >
+      <view class="space-y-5">
+        <view class="field">
+          <label for="password-current">当前密码</label>
+          <NativeTag
+            id="password-current"
+            tag="input"
+            type="password"
+            autocomplete="current-password"
+            :value="passwordForm.currentPassword"
+            @input="passwordForm.currentPassword = valueOf($event)"
+          />
+        </view>
+        <view class="field">
+          <label for="password-new">新密码</label>
+          <NativeTag
+            id="password-new"
+            tag="input"
+            type="password"
+            autocomplete="new-password"
+            placeholder="至少 4 位"
+            :value="passwordForm.newPassword"
+            @input="passwordForm.newPassword = valueOf($event)"
+          />
+        </view>
+        <view class="field">
+          <label for="password-confirm">再输一次新密码</label>
+          <NativeTag
+            id="password-confirm"
+            tag="input"
+            type="password"
+            autocomplete="new-password"
+            :value="passwordForm.confirmPassword"
+            @input="passwordForm.confirmPassword = valueOf($event)"
+          />
         </view>
       </view>
-
-      <!-- 安全设置：修改管理员密码 -->
-      <view class="flex items-center justify-between border-t border-gray-100 pt-4">
-        <view>
-          <text class="block text-sm font-medium text-gray-700">客户端管理员密码</text>
-          <text class="text-xs text-gray-400">修改需验证客户端当前密码</text>
-        </view>
-        <button
-          class="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700"
-          @tap="openChangePassword"
-        >
-          修改密码
-        </button>
-      </view>
-
-      <!-- 保存按钮（仅编辑模式显示） -->
-      <button
-        v-if="appStore.isConfigEditing"
-        class="
-          mt-4 w-full rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600
-          py-4 font-semibold text-white transition-opacity
-          active:opacity-90
-        "
-        @tap="handleSave"
-      >
-        保存配置
-      </button>
-    </view>
-
-    <!-- 时段编辑弹窗 -->
-    <UniPopup ref="timeSlotPopupRef" type="dialog">
-      <UniPopupDialog
-        :title="editingTimeSlotIndex >= 0 ? '编辑时段' : '添加时段'"
-        type="info"
-        :before-close="true"
-        @confirm="saveTimeSlot"
-        @close="timeSlotPopupRef?.close()"
-      >
-        <view class="space-y-5 px-1 py-2">
-          <view class="flex items-center justify-between">
-            <text class="text-sm font-medium text-gray-700">开始时间</text>
-            <picker mode="time" :value="editingTimeSlot.startTime" @change="handleSlotStartTimeChange">
-              <view class="min-w-[100px] rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm text-gray-800">
-                {{ editingTimeSlot.startTime }}
-              </view>
-            </picker>
-          </view>
-          <view class="flex items-center justify-between">
-            <text class="text-sm font-medium text-gray-700">结束时间</text>
-            <picker mode="time" :value="editingTimeSlot.endTime" @change="handleSlotEndTimeChange">
-              <view class="min-w-[100px] rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm text-gray-800">
-                {{ editingTimeSlot.endTime }}
-              </view>
-            </picker>
-          </view>
-          <view>
-            <text class="mb-3 block text-sm font-medium text-gray-700">适用日期</text>
-            <view class="flex justify-center gap-2">
-              <view
-                v-for="(day, index) in weekDays"
-                :key="index"
-                class="flex h-8 w-8 items-center justify-center rounded-full text-xs"
-                :class="editingTimeSlot.daysOfWeek?.includes(index) ? 'bg-indigo-500 text-white' : 'bg-gray-200 text-gray-600'"
-                @tap="toggleDayOfWeek(index)"
-              >
-                {{ day }}
-              </view>
-            </view>
-          </view>
-          <view>
-            <text class="mb-2 block text-sm font-medium text-gray-700">描述</text>
-            <input
-              type="text"
-              :value="editingTimeSlot.description"
-              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
-              placeholder="可选"
-              @input="handleSlotDescriptionChange"
-            >
-          </view>
-        </view>
-      </UniPopupDialog>
-    </UniPopup>
-
-    <!-- 禁用程序编辑弹窗 -->
-    <UniPopup ref="blockedAppPopupRef" type="dialog">
-      <UniPopupDialog
-        :title="editingBlockedAppIndex >= 0 ? '编辑禁用程序' : '添加禁用程序'"
-        type="info"
-        :before-close="true"
-        @confirm="saveBlockedApp"
-        @close="blockedAppPopupRef?.close()"
-      >
-        <view class="space-y-4 px-1 py-2">
-          <view>
-            <text class="mb-2 block text-sm font-medium text-gray-700">程序名称</text>
-            <input
-              type="text"
-              :value="editingBlockedApp.name"
-              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
-              placeholder="例如 微信"
-              @input="handleBlockedAppNameChange"
-            >
-          </view>
-          <view>
-            <text class="mb-2 block text-sm font-medium text-gray-700">进程名（不含 .exe）</text>
-            <input
-              type="text"
-              :value="editingBlockedApp.processName"
-              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
-              placeholder="例如 Weixin"
-              @input="handleBlockedAppProcessChange"
-            >
-          </view>
-          <view>
-            <text class="mb-2 block text-sm font-medium text-gray-700">可执行路径</text>
-            <input
-              type="text"
-              :value="editingBlockedApp.executablePath"
-              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
-              placeholder="可选，用于精确匹配"
-              @input="handleBlockedAppPathChange"
-            >
-          </view>
-          <view class="flex items-center justify-between">
-            <text class="text-sm font-medium text-gray-700">启用此禁用规则</text>
-            <switch
-              :checked="editingBlockedApp.isEnabled"
-              color="#667eea"
-              @change="handleBlockedAppEnabledChange"
-            />
-          </view>
-        </view>
-      </UniPopupDialog>
-    </UniPopup>
-
-    <!-- 从应用统计选择弹窗 -->
-    <UniPopup ref="appUsagePopupRef" type="bottom">
-      <view class="max-h-[70vh] rounded-t-2xl bg-white p-6">
-        <view class="mb-4 flex items-center justify-between">
-          <text class="text-lg font-bold text-gray-800">从应用统计添加</text>
-          <button class="p-2" @tap="appUsagePopupRef?.close()">
-            <text class="text-2xl text-gray-400">✕</text>
-          </button>
-        </view>
-        <view v-if="!appUsages.length" class="py-8 text-center text-gray-500">
-          <text>暂无应用使用数据</text>
-        </view>
-        <scroll-view v-else scroll-y class="max-h-[50vh]">
-          <view class="space-y-2">
-            <view
-              v-for="(usage, idx) in appUsages"
-              :key="`${usage.processName}-${idx}`"
-              class="flex items-center justify-between rounded-xl bg-gray-50 p-3 active:bg-gray-100"
-              @tap="selectAppFromUsage(usage)"
-            >
-              <view class="flex-1 pr-2">
-                <text class="block text-sm font-medium text-gray-800">{{ usage.appName }}</text>
-                <text class="mt-0.5 block text-xs text-gray-500">{{ usage.processName }}</text>
-                <text v-if="usage.executablePath" class="block truncate text-xs text-gray-400">{{ usage.executablePath }}</text>
-              </view>
-              <text class="text-xs text-indigo-500">点击添加</text>
-            </view>
-          </view>
-        </scroll-view>
-      </view>
-    </UniPopup>
-
-    <!-- 定时关机编辑弹窗 -->
-    <UniPopup ref="shutdownPopupRef" type="dialog">
-      <UniPopupDialog
-        :title="editingShutdownIndex >= 0 ? '编辑定时关机' : '添加定时关机'"
-        type="info"
-        :before-close="true"
-        @confirm="saveShutdown"
-        @close="shutdownPopupRef?.close()"
-      >
-        <view class="space-y-5 px-1 py-2">
-          <view class="flex items-center justify-between">
-            <text class="text-sm font-medium text-gray-700">关机时间</text>
-            <picker mode="time" :value="editingShutdown.time" @change="handleShutdownTimeChange">
-              <view class="min-w-[100px] rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm text-gray-800">
-                {{ editingShutdown.time }}
-              </view>
-            </picker>
-          </view>
-          <view>
-            <text class="mb-3 block text-sm font-medium text-gray-700">适用日期</text>
-            <view class="flex justify-center gap-2">
-              <view
-                v-for="(day, index) in weekDays"
-                :key="index"
-                class="flex h-8 w-8 items-center justify-center rounded-full text-xs"
-                :class="editingShutdown.daysOfWeek?.includes(index) ? 'bg-red-500 text-white' : 'bg-gray-200 text-gray-600'"
-                @tap="toggleShutdownDayOfWeek(index)"
-              >
-                {{ day }}
-              </view>
-            </view>
-          </view>
-          <view>
-            <text class="mb-2 block text-sm font-medium text-gray-700">描述</text>
-            <input
-              type="text"
-              :value="editingShutdown.description"
-              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
-              placeholder="可选"
-              @input="handleShutdownDescriptionChange"
-            >
-          </view>
-          <view class="flex items-center justify-between">
-            <text class="text-sm font-medium text-gray-700">启用此定时关机</text>
-            <switch
-              :checked="editingShutdown.isEnabled"
-              color="#667eea"
-              @change="handleShutdownItemEnabledChange"
-            />
-          </view>
-        </view>
-      </UniPopupDialog>
-    </UniPopup>
-
-    <!-- 修改管理员密码弹窗 -->
-    <UniPopup ref="passwordPopupRef" type="dialog">
-      <UniPopupDialog
-        title="修改管理员密码"
-        type="info"
-        :before-close="true"
-        @confirm="submitChangePassword"
-        @close="passwordPopupRef?.close()"
-      >
-        <view class="space-y-4 px-1 py-2">
-          <view>
-            <text class="mb-1 block text-sm font-medium text-gray-700">当前密码</text>
-            <input
-              type="password"
-              :value="passwordForm.currentPassword"
-              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
-              placeholder="请输入当前管理员密码"
-              @input="handleCurrentPasswordChange"
-            >
-          </view>
-          <view>
-            <text class="mb-1 block text-sm font-medium text-gray-700">新密码（至少4位）</text>
-            <input
-              type="password"
-              :value="passwordForm.newPassword"
-              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
-              placeholder="请输入新密码"
-              @input="handleNewPasswordChange"
-            >
-          </view>
-          <view>
-            <text class="mb-1 block text-sm font-medium text-gray-700">确认新密码</text>
-            <input
-              type="password"
-              :value="passwordForm.confirmPassword"
-              class="w-full rounded-lg border border-gray-300 px-3 py-0 text-sm text-gray-800"
-              placeholder="请再次输入新密码"
-              @input="handleConfirmPasswordChange"
-            >
-          </view>
-        </view>
-      </UniPopupDialog>
-    </UniPopup>
+    </AppDialog>
   </view>
 </template>
-
-<style lang="scss" scoped>
-input {
-  -webkit-appearance: none;
-}
-</style>

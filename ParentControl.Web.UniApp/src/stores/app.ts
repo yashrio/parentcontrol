@@ -1,4 +1,4 @@
-import type { AppConfig, DeviceStatus, ScheduledShutdownTime } from '@/types'
+import type { AppConfig, DeviceStatus } from '@/types'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { webSocketService } from '@/services/websocket'
@@ -13,6 +13,9 @@ export const useAppStore = defineStore('app', () => {
 
   // 是否处于配置编辑状态
   const isConfigEditing = ref(false)
+
+  // 设置页里有还没保存的修改。换电脑或离开前要提醒用户
+  const unsavedSettingsChanges = ref(false)
 
   // 应用配置
   const appConfig = ref<AppConfig>({
@@ -245,6 +248,7 @@ export const useAppStore = defineStore('app', () => {
     deviceStatus,
     onlineDevices,
     isConfigEditing,
+    unsavedSettingsChanges,
     appConfig,
     usageTime,
     remainingTime,

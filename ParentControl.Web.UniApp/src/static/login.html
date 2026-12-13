@@ -1,0 +1,316 @@
+<!doctype html>
+<!--
+  type: software（家长控制远程管理控制台：家长在手机或电脑上管理孩子的电脑；主操作：登录控制台）
+  deal: hero split（triptych 重发：它的适用场景是输出很多的设计工具和菜单，登录页只有一张表单）
+        nav nav-centre（nav-cards 重发：页面没有照片）
+        close close-type · footer footer-statement · rhythm surface-pairs · buttons arrow · mark stack
+        grounds 无（pick：能铺底的第二屏只有一段，整页用页面底色）· lit ground sky
+        palette offwhite-bottle-yellow（米白底、墨绿字、黄色点缀：给家里用的工具，底色干净，黄色只用在状态和焦点上）
+        type chivo（Chivo + Chivo Mono，标题 400）
+        moments liquid-type（#actions 的一句话；iris-opens 和 line-carries-colour 重发：这两个动效自己会在区块里加一层，
+                          过不了工具包自带的“区块里只能有内容和一个背景层”检查）
+  页面是三屏：登录的首屏、“登录后能做的事”一屏、页脚一屏。
+-->
+<html lang="zh-CN" data-type="software" data-radius="soft" data-ground="sky" data-buttons="arrow" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>家长控制登录：管理孩子电脑的远程控制台</title>
+<meta name="description" content="输入登录密码，在手机或电脑上锁屏、关机、看屏幕、改时长。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="家长控制登录：管理孩子电脑的远程控制台">
+<meta property="og:description" content="输入登录密码，在手机或电脑上锁屏、关机、看屏幕、改时长。">
+<meta property="og:image" content="https://parentctrol.zslcai.com/static/share.jpg">
+<meta property="og:url" content="https://parentctrol.zslcai.com/static/login.html">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f7f7f7">
+<!-- 发布后这个页面在服务端网站根目录的 static/ 下（构建产物 dist/build/h5/static 整个拷进 wwwroot） -->
+<link rel="canonical" href="https://parentctrol.zslcai.com/static/login.html">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<!-- 字体：发牌发到的 Chivo 和 Chivo Mono。文件从 Google Fonts 取来放在本站（assets/fonts），
+     没有直接连 fonts.googleapis.com：那是渲染前必须加载的样式表，而国内访问 Google Fonts 不稳定。 -->
+<!-- 工具包的样式表，顺序不变（system.css、ui/cards.css、motion、layout）。
+     工具包起手页面还链了 backgrounds/backgrounds.css（区块铺底背景 bg-*）和 icons/icon.css（图标块 .ic-*）：
+     这一页发牌没有得到铺底背景、也没有图标块，两个文件里没有一条规则会作用到页面上，所以不加载。 -->
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<style>
+:root {
+  --p-bg: #f7f7f7; --p-surface: #ebebeb; --p-ink: #0d2a1c; --p-muted: #5f6b64;
+  --p-accent: #f6e016; --p-accent-ink: #0d2a1c; --p-action: #0d2a1c; --p-action-ink: #f7f7f7;
+  --p-inv-bg: #0d2a1c; --p-inv-surface: #1c3629; --p-inv-ink: #f7f7f7; --p-inv-muted: #97a39c;
+  --p-inv-accent: #f6e016; --p-inv-accent-ink: #0d2a1c; --p-inv-action: #f6e016; --p-inv-action-ink: #0d2a1c;
+  --font-display: "Chivo", system-ui, sans-serif;
+  --font-text: "Chivo", system-ui, sans-serif;
+  --font-mono: "Chivo Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 400;
+  --display-tracking: -0.03em;
+  --display-tracking-xl: -0.04em;
+  --ly-scale: 0.96;
+}
+/* 首屏的产品窗口（画面里的规则，只作用于这个窗口）：
+   1024 以下窗口上方不再叠第二条（layout-v4.md 第 3 节：平板上叠放的那一块隐藏） */
+@media (max-width: 1023px) { .hero__media .at-over { display: none; } }
+/* 窗口里显示几行程序，跟着画面的高度走：宽屏留出右下角给叠放的那一叠（三行；画面高的宽屏多一行），
+   通知隐藏的 1024 到 1279 和平板画面更高、可以多显示几行，手机画面最矮、只留三行。
+   多出来的行不显示，免得被画面底边切到一半。 */
+.hero__media .ui-win__rows > li:nth-child(n+4) { display: none; }
+@media (min-width: 1280px) and (min-height: 860px) { .hero__media .ui-win__rows > li:nth-child(-n+4) { display: grid; } }
+@media (min-width: 640px) and (max-width: 1279px) { .hero__media .ui-win__rows > li:nth-child(-n+5) { display: grid; } }
+@media (min-width: 1024px) and (max-width: 1279px) { .hero__media .ui-win__rows > li:nth-child(-n+7) { display: grid; } }
+</style>
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/ui/window/fragment.css">
+<link rel="stylesheet" href="assets/ui/notify/fragment.css">
+<!-- 首屏的入场（motion.md）：在样式表之后、第一次绘制之前设置，标题的文字等 motion.js 接手，不会先闪一下 -->
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<!-- 铺底的颜色变量，第一次绘制之前就要有 -->
+<script src="assets/backgrounds/backgrounds.js"></script>
+<!-- 动效（每个页面一个）：保护标记，然后预加载加载器、它的库和发牌得到的那个动效 -->
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/liquid-type/moment.js">
+</head>
+<body>
+
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">跳到主要内容</a>
+    <a class="nav__logo" href="#top"><span class="mark" data-mark="stack" aria-hidden="true"></span>家长控制</a>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="#top">登录控制台</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--split" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <h1 id="hero-h">管理孩子电脑的家长控制台</h1>
+        <p class="hero__lead">输入登录密码，在手机或电脑上锁屏、关机、看屏幕、改时长。登录一次，7 天内不用再输。</p>
+        <form class="form" id="login-form" action="/api/auth/login" method="post" data-sent="已登录控制台。" novalidate>
+          <div class="field field--full"><label for="f-password">登录密码</label>
+            <input id="f-password" name="password" type="password" autocomplete="current-password" required aria-describedby="f-password-err">
+            <p class="field__error" id="f-password-err" hidden>请输入登录密码。</p></div>
+          <div class="btn-row"><button class="btn btn--primary" type="submit">登录控制台<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button></div>
+          <p class="form__status" role="status" data-form-status></p>
+          <p class="t-small muted">登录密码保存在服务端配置文件里，由服务端接口验证。</p>
+        </form>
+      </div>
+      <!-- 首屏右侧：控制台自己的窗口（使用统计页），用的是工具包的 window 和 notify 两个界面部件，内容换成这个产品的。
+           两块都停在画好的画面上（data-ui-still），不循环。window 部件默认会把“状态是 open 词”的那一行画成正在处理的样子
+           （一行一轮回），而这里的“使用中 / 已关闭”是程序的状态、不是排队任务，所以 open 词给一个哪一行都没有的词，
+           窗口就按下面写的样子停住。 -->
+      <div class="hero__media frame frame--lit frame--split span-6 start-7" role="img" aria-label="家长控制台的使用统计页：每个程序今天用了多久、是否正在使用，旁边是刚发生的三条操作记录" data-enter-media>
+        <div class="stage stage--fade-b">
+          <div class="at-corner fit to-edge" style="--ax:56px;--ay:56px;--fit-max:516px" aria-hidden="true">
+            <div class="ui ui-panel ui-win" data-ui="window" data-ui-still data-open="排队中" data-work="处理中" data-done="已完成">
+              <div class="ui-win__bar">
+                <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="ui-win__crumb">家长控制 · 使用统计</span>
+                <span class="ui-spacer"></span>
+              </div>
+              <div class="ui-win__body">
+                <nav class="ui-win__side">
+                  <span class="ui-win__nav">概览</span>
+                  <span class="ui-win__nav is-on">使用统计</span>
+                  <span class="ui-win__nav">场景</span>
+                  <span class="ui-win__nav">设置</span>
+                </nav>
+                <div class="ui-win__main">
+                  <div class="ui-win__cols"><span>程序</span><span>今日使用</span><span>状态</span><span>次数</span></div>
+                  <ul class="ui-win__rows">
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">C</span><span class="ui-win__who">Chrome 浏览器</span><span class="ui-win__sub">1 小时 10 分</span><span class="ui-win__st is-you" data-st>使用中</span><span class="ui-win__age">6</span></li>
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">M</span><span class="ui-win__who">Minecraft</span><span class="ui-win__sub">30 分钟</span><span class="ui-win__st is-done" data-st>已关闭</span><span class="ui-win__age">2</span></li>
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">音</span><span class="ui-win__who">网易云音乐</span><span class="ui-win__sub">15 分钟</span><span class="ui-win__st is-you" data-st>使用中</span><span class="ui-win__age">1</span></li>
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">E</span><span class="ui-win__who">Microsoft Edge</span><span class="ui-win__sub">13 分钟</span><span class="ui-win__st is-done" data-st>已关闭</span><span class="ui-win__age">4</span></li>
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">微</span><span class="ui-win__who">微信</span><span class="ui-win__sub">10 分钟</span><span class="ui-win__st is-you" data-st>使用中</span><span class="ui-win__age">3</span></li>
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">W</span><span class="ui-win__who">Word</span><span class="ui-win__sub">25 分钟</span><span class="ui-win__st is-done" data-st>已关闭</span><span class="ui-win__age">1</span></li>
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">记</span><span class="ui-win__who">记事本</span><span class="ui-win__sub">45 秒</span><span class="ui-win__st is-done" data-st>已关闭</span><span class="ui-win__age">1</span></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- 第二块叠在窗口的右下沿上：右边缘和窗口的右边缘对齐（--bx），底边留在渐隐带之上（--by）。
+               三行加上这一叠，在 1366×768 这类不高的屏幕上也不会压到程序行。 -->
+          <div class="at-over" style="--bx:56px;--by:64px" aria-hidden="true">
+            <div class="ui ui-notify" data-ui="notify" data-ui-still>
+              <ul class="ui-notify__list">
+                <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg></span><span class="ui-note__text"><span class="ui-note__title">已锁屏<time>刚刚</time></span><span class="ui-note__body">书房电脑</span></span></li>
+                <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">场景已激活<time>4 分钟前</time></span><span class="ui-note__body">学习日，每天 60 分钟</span></span></li>
+                <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2"/></svg></span><span class="ui-note__text"><span class="ui-note__title">新版本已下载<time>12 分钟前</time></span><span class="ui-note__body">电脑下次启动时自动升级</span></span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- 第二屏：发牌得到的动效落在“到点必须关机。”这一句上（鼠标划过时字形像水波一样荡开，触屏和减少动态效果时不动），
+       下面两栏列的是登录后另外能做的事。手机上这一屏分成上下两屏（g2m）：一句话一屏，列表一屏。 -->
+  <section class="section statement ground-surface g2m" id="actions" data-moment="liquid-type" data-moment-opts='{"strength": 1}' aria-label="登录后能做的事">
+    <div class="wrap stack-6">
+      <p class="t-label">登录后能做的事</p>
+      <p class="mo-lt__type">到点必须关机。</p>
+      <p class="t-lead">被应用拦下的关机，电脑端每秒重试，直到关掉。</p>
+      <!-- 每行是能做的事和一句具体细节，右边是它在控制台的哪个页面 -->
+      <div class="grid">
+        <ul class="rows span-6">
+          <li><span class="rows__name">限制每日时长和允许时段</span><span class="rows__value">设置</span><p>超时前提醒，超时后倒计时。</p></li>
+          <li><span class="rows__name">禁用指定程序</span><span class="rows__value">设置</span><p>从使用记录里挑，或按进程名添加。</p></li>
+          <li><span class="rows__name">定时关机</span><span class="rows__value">设置</span><p>到了设定的时间电脑必须关机。</p></li>
+        </ul>
+        <ul class="rows span-6 start-7">
+          <li><span class="rows__name">查看电脑当前的屏幕</span><span class="rows__value">概览</span><p>要客户端管理员密码，电脑端无提示。</p></li>
+          <li><span class="rows__name">查看每个程序用了多久</span><span class="rows__value">使用统计</span><p>按天查看，今天的数据实时更新。</p></li>
+          <li><span class="rows__name">一键切换场景</span><span class="rows__value">场景</span><p>一套规则存成场景，点一下切换。</p></li>
+        </ul>
+      </div>
+      <!-- 手机上这一屏有两屏长，读完直接回到上面的登录框 -->
+      <p><a class="link" href="#top">登录控制台</a></p>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--statement" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">登录控制台</h2>
+        <p>输入登录密码，7 天内不用再输。</p>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="#top">登录控制台<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top"><span class="mark" data-mark="stack" aria-hidden="true"></span>家长控制</a>
+          <p class="footer__lede">家长控制远程管理控制台</p>
+        </div>
+        <div class="span-2 footer__col"><h3>本页</h3><ul><li><a href="#actions">登录后能做的事</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>登录密码</h3><ul><li>保存在服务端配置文件里</li><li>由服务端接口验证</li></ul></div>
+        <div class="span-2 footer__col"><h3>在哪用</h3><ul><li>手机</li><li>平板</li><li>电脑</li></ul></div>
+        <div class="span-2 footer__col"><h3>控制台的页面</h3><ul><li>概览</li><li>使用统计</li><li>场景</li><li>设置</li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 家长控制</span>
+        <div class="socials"></div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* 登录。接口是服务端自己的 /api/auth/login：成功后服务端返回令牌，存进浏览器本地存储的 webAuthToken
+   （控制台从这个键读取），再回到控制台。
+   表单的样式和字段写法用的是工具包的，但提交由这里接管：工具包的通用表单处理按表单方式提交，
+   而这个接口要的是 JSON，并且要自己保存令牌。
+   服务端的地址由控制台跳转过来时放在 ?api= 里；没有这个参数就用同源地址。
+   控制台没进成时还会带 ?state=（服务端没配置密码，或者连不上服务端），页面一打开就把原因写在状态行里。 */
+(function () {
+  var form = document.getElementById('login-form');
+  if (!form) return;
+  var query = new URLSearchParams(location.search);
+  var api = query.get('api') || '';
+  form.action = api + '/api/auth/login';
+
+  var input = document.getElementById('f-password');
+  var error = document.getElementById('f-password-err');
+  var errorText = error.textContent.trim();
+  var status = form.querySelector('[data-form-status]');
+  var button = form.querySelector('[type="submit"]');
+  var busy = false;
+  var say = function (text) { if (status) status.textContent = text || ''; };
+  var notices = {
+    notConfigured: '服务端还没有配置登录密码。请在服务端配置文件的 WebAuth 里设置密码后重启服务端。',
+    unavailable: '连不上服务端，或者服务端版本过旧。请检查网络后重试。'
+  };
+  say(notices[query.get('state')] || '');
+
+  var fail = function (message) {
+    error.textContent = message;
+    error.hidden = false;
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+  };
+
+  input.addEventListener('input', function () {
+    error.hidden = true;
+    input.removeAttribute('aria-invalid');
+  });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (busy) return;
+
+    if (!input.value) {
+      fail(errorText);
+      say('有 1 项要填。');
+      return;
+    }
+
+    busy = true;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    var wait = setTimeout(function () { say('正在登录…'); }, 300);
+
+    fetch(form.action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ password: input.value })
+    }).then(function (response) {
+      return response.json().catch(function () { return null; }).then(function (data) {
+        return { ok: response.ok, status: response.status, data: data };
+      });
+    }).then(function (result) {
+        clearTimeout(wait);
+        var data = result.data || {};
+        if (result.ok && data.token) {
+          // 只有服务端确认之后才显示成功
+          localStorage.setItem('webAuthToken', data.token);
+          say(form.dataset.sent || '');
+          // 控制台在这个页面的上一级目录（static/login.html 的上一级就是控制台的首页）
+          location.replace('../');
+          return;
+        }
+        var minutes = Math.max(1, Math.ceil((Number(data.retryAfterSeconds) || 60) / 60));
+        if (data.code === 'badPassword') {
+          fail('登录密码不对，请核对后重试。');
+          say('');
+        } else if (data.code === 'throttled') {
+          say('密码错误次数过多，请 ' + minutes + ' 分钟后再试。');
+        } else if (data.code === 'notConfigured') {
+          say(notices.notConfigured);
+        } else if (result.status === 404) {
+          // 服务端还没有登录接口：版本早于带网页登录的那一版
+          say('服务端版本过旧，没有登录接口。请先升级服务端。');
+        } else {
+          say('没有登录：服务端返回了 ' + (data.code || '错误') + '。');
+        }
+      }).catch(function () {
+      clearTimeout(wait);
+      say('连不上服务端。请检查网络后重试，刚才输入的密码还在。');
+    }).then(function () {
+      busy = false;
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    });
+  });
+})();
+</script>
+<!-- 导航、表单校验、动效的保护、界面的循环和动效加载器：工具包的脚本 -->
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+</body>
+</html>

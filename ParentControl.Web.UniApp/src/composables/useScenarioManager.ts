@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { webSocketService } from '@/services/websocket'
 import { MessageType, RemoteActionType } from '@/types'
+import { deviceSupportsScenarios } from '@/utils/deviceCapabilities'
 import { clampNumber, normalizeProcessName, SETTINGS_LIMITS } from '@/utils/settingsLimits'
 
 function normalizeScenarioPayload(scenario: Partial<ScenarioTemplate>, keepId: boolean): ScenarioTemplate {
@@ -72,6 +73,9 @@ export function useScenarioManager() {
   // 是否正在加载
   const isLoading = ref(false)
 
+  // 旧版电脑端不支持场景指令，对它发这类指令会重置电脑上的设置
+  const supportsScenarios = computed(() => deviceSupportsScenarios(appStore.deviceStatus))
+
   // 发送场景指令，等电脑回传结果后再提示，避免“已激活”和通用结果提示重复出现
   const sendScenarioCommand = async (
     data: Record<string, any>,
@@ -79,6 +83,15 @@ export function useScenarioManager() {
   ): Promise<boolean> => {
     if (!appStore.selectedDeviceId) {
       uni.showToast({ title: '请先选择设备', icon: 'none' })
+      return false
+    }
+
+    if (!deviceSupportsScenarios(appStore.deviceStatus)) {
+      uni.showToast({
+        title: '电脑端版本过低，不支持场景功能',
+        icon: 'none',
+        duration: 3000,
+      })
       return false
     }
 
@@ -181,6 +194,7 @@ export function useScenarioManager() {
     activeScenarioId,
     activeScenario,
     scenarioOptions,
+    supportsScenarios,
     isLoading,
     activateScenario,
     closeScenario,

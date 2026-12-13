@@ -24,3 +24,6 @@ yarn-error.log*
 !.env
 
 src/ignore
+
+# 登录页的设计检查工具（design-taste-frontend）的运行记录和截图，不属于源码
+.taste-skill/

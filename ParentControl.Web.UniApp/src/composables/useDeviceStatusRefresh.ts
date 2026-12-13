@@ -1,16 +1,21 @@
 import { ref } from 'vue'
+import { apiFetch } from '@/services/api'
 import { useAppStore } from '@/stores/app'
 
 // 设备状态刷新服务
 export function useDeviceStatusRefresh() {
   const appStore = useAppStore()
   const refreshInterval = ref<number | null>(null)
-  const serverUrl = ref<string>(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5505')
 
   // 刷新所有在线设备
   const refreshAllDevices = async () => {
     try {
-      const response = await fetch(`${serverUrl.value}/api/devices/online-details`)
+      // 未登录或登录失效时 apiFetch 返回 null，此时登录状态已由它切回未登录
+      const response = await apiFetch('/api/devices/online-details')
+
+      if (!response) {
+        return []
+      }
 
       if (!response.ok) {
         console.error('Failed to fetch online devices:', response.status)
