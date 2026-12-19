@@ -9,7 +9,10 @@ import type {
 } from '@/types'
 import { onUnmounted, ref } from 'vue'
 import { getAuthToken } from '@/services/api'
-import { ConnectionStatus, MessageType } from '@/types'
+import { ConnectionStatus, MessageType, RemoteActionType } from '@/types'
+
+// 向电脑查询使用记录的结果：拿到了应答，或者没拿到及原因
+export type UsageHistoryOutcome = { ok: true, reply: any } | { ok: false, reason: string }
 
 // 等待电脑回传结果的指令
 interface PendingCommand {
@@ -49,6 +52,9 @@ class WebSocketService {
   private messageHandlers: Map<MessageType, Array<(msg: any) => void>> = new Map()
   // 已发出、还在等待电脑回传结果的指令：请求编号 -> 等待方
   private pendingCommands: Map<string, PendingCommand> = new Map()
+  // 正在等某一天的使用记录应答的调用方。应答一般带请求编号，按编号对上；
+  // 旧版服务端转发时会把编号丢掉，这时按日期交给它
+  private usageHistoryWaiter: { date: string, resolve: (reply: any) => void } | null = null
   // 未登录时不再自动重连
   private reconnectEnabled = true
   private _connectionStatus = ref<ConnectionStatus>(ConnectionStatus.Disconnected)
@@ -277,6 +283,16 @@ class WebSocketService {
       return
     }
 
+    // 使用记录的应答没带请求编号：按日期交给正在等它的调用方（下面的通用处理照常进行）
+    if (messageType === MessageType.QueryHistory && this.usageHistoryWaiter) {
+      const waiter = this.usageHistoryWaiter
+      const replyDate = String((message as any).Date ?? (message as any).date ?? '')
+      if (replyDate === waiter.date) {
+        this.usageHistoryWaiter = null
+        waiter.resolve(message)
+      }
+    }
+
     const handlers = this.messageHandlers.get(messageType)
     if (handlers) {
       handlers.forEach(handler => handler(message))
@@ -376,6 +392,38 @@ class WebSocketService {
     return new Promise((resolve) => {
       this.enqueueCommand(targetDeviceId, action, data, expectedType, timeoutMs, resolve)
     })
+  }
+
+  // 向电脑查某一天的使用记录，等它的应答。
+  // 应答带请求编号时按编号对上；不带时（旧版服务端会把编号丢掉）按日期对上。哪条路先到用哪条。
+  async requestUsageHistory(targetDeviceId: string, date: string, timeoutMs = 15000): Promise<UsageHistoryOutcome> {
+    const byDate = new Promise<any>((resolve) => {
+      this.usageHistoryWaiter = { date, resolve }
+    })
+    const byRequestId = this.sendCommandAwaitingMessage(
+      targetDeviceId,
+      RemoteActionType.QueryUsageHistory,
+      MessageType.QueryHistory,
+      { date },
+      timeoutMs,
+    )
+
+    try {
+      const reply = await Promise.race([
+        byRequestId.then(outcome => (outcome.kind === 'message' ? outcome.message : null)),
+        byDate,
+      ])
+      if (reply) {
+        return { ok: true, reply }
+      }
+
+      // 没等到带编号的应答：按编号那条路已经结束（超时或失败），原因从它那里取
+      const outcome = await byRequestId
+      return { ok: false, reason: outcome.kind === 'result' ? outcome.result.message : '没有查询到使用记录' }
+    }
+    finally {
+      this.usageHistoryWaiter = null
+    }
   }
 
   // 连接断开后等不到结果了，让所有等待方立即返回
@@ -517,6 +565,8 @@ export function useWebSocket() {
     sendShutdown: (targetDeviceId: string) => webSocketService.sendShutdown(targetDeviceId),
     sendConfig: (config: AppConfig) => webSocketService.sendConfig(config),
     sendQueryUsageHistory: (targetDeviceId: string, date: string) => webSocketService.sendQueryUsageHistory(targetDeviceId, date),
+    requestUsageHistory: (targetDeviceId: string, date: string, timeoutMs?: number) =>
+      webSocketService.requestUsageHistory(targetDeviceId, date, timeoutMs),
     sendCommand: (targetDeviceId: string, action: number, data: any) => webSocketService.sendCommand(targetDeviceId, action, data),
     sendCommandWithResult: (
       targetDeviceId: string,

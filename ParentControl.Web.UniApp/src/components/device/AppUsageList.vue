@@ -10,7 +10,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import PanelCard from '@/components/ui/PanelCard.vue'
 import { useSelectedDevice } from '@/composables/useSelectedDevice'
 import { useWebSocket } from '@/services/websocket'
-import { MessageType, RemoteActionType } from '@/types'
+import { MessageType } from '@/types'
 
 // 使用统计页：按日期看这台电脑上每个程序用了多久。今天用实时数据，其它日期向电脑查询。
 // 日期放在标题下面：左右两个箭头换一天，中间是日期本身。
@@ -210,21 +210,16 @@ async function toggleRow(app: any, index: number): Promise<void> {
 
   detailLoading.value = key
   try {
-    const outcome = await ws.sendCommandAwaitingMessage(
-      selectedDeviceId.value,
-      RemoteActionType.QueryUsageHistory,
-      MessageType.QueryHistory,
-      { date: selectedDate.value },
-      15000,
-    )
+    const outcome = await ws.requestUsageHistory(selectedDeviceId.value, selectedDate.value, 15000)
 
-    if (outcome.kind !== 'message') {
+    if (!outcome.ok) {
       delete detailSessions.value[key]
-      detailError.value = { ...detailError.value, [key]: outcome.result.message || '没有查询到时段明细' }
+      detailError.value = { ...detailError.value, [key]: outcome.reason || '没有查询到时段明细' }
       return
     }
 
-    const data = outcome.message.UsageData ?? outcome.message.usageData
+    const message = outcome.reply
+    const data = message.UsageData ?? message.usageData
     const list = (data?.AppUsages ?? data?.appUsages ?? []) as any[]
     const processName = app.processName || app.ProcessName
     const hit = list.find(item =>
