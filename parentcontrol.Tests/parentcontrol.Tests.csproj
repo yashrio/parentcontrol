@@ -19,4 +19,11 @@
     <ProjectReference Include="..\parentcontrol\parentcontrol.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 守护服务的监控逻辑直接按源文件编进测试工程，和真实运行的守护服务是同一份代码
+         （守护服务是自包含的单文件程序，不方便直接引用） -->
+    <Compile Include="..\SysMonitorPct\MonitorService.cs" Link="Guard\MonitorService.cs" />
+    <Compile Include="..\SysMonitorPct\RuntimeLog.cs" Link="Guard\RuntimeLog.cs" />
+  </ItemGroup>
+
 </Project>

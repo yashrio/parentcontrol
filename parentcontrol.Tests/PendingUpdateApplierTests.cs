@@ -57,14 +57,34 @@ public class PendingUpdateApplierTests : IDisposable
         Assert.True(File.Exists(OldExePath));
         var deletedLater = Assert.Single(_deletedLater);
         Assert.Equal(OldExePath, deletedLater);
-        // 标记文件和更新包都已清掉
-        Assert.False(File.Exists(_flagFilePath));
-        Assert.False(File.Exists(update));
+        // 更新标记和更新包这时还留着，由新版本在它自己启动时清掉：
+        // 标记在，守护服务才知道“这是在更新”，不会用备份把新版本盖回去
+        Assert.True(File.Exists(_flagFilePath));
+        Assert.True(File.Exists(update));
         // 新版本被启动
         var started = Assert.Single(_started);
         Assert.Equal(_currentExePath, started.FileName);
         // 没有留下半成品
         Assert.False(File.Exists(NewExePath));
+    }
+
+    [Fact]
+    public void The_New_Version_Confirms_The_Update_At_Its_Own_First_Start()
+    {
+        var update = WriteUpdate("new-version");
+        WriteFlag("9.9.9", update, hash: Sha256(update), size: new FileInfo(update).Length);
+        Assert.Equal(PendingUpdateApplyResult.Applied, CreateApplier().TryApply(out _));
+
+        // 新版本第一次启动：它运行的就是刚装好的文件，所以版本是 9.9.9
+        var startup = CreateApplier(runningVersion: new Version(9, 9, 9));
+        var result = startup.TryApply(out var detail);
+
+        Assert.Equal(PendingUpdateApplyResult.AlreadyApplied, result);
+        Assert.False(File.Exists(_flagFilePath));
+        Assert.False(File.Exists(update));
+        // 装好的文件原封不动，也没有再启动一次
+        Assert.Equal("new-version", ReadCurrentExe());
+        Assert.Single(_started);
     }
 
     [Fact]
@@ -227,12 +247,15 @@ public class PendingUpdateApplierTests : IDisposable
         Assert.Null(UpdateService.ReadPendingUpdate(_flagFilePath));
     }
 
-    private PendingUpdateApplier CreateApplier(Func<string?>? currentExePath = null) => new(
+    private PendingUpdateApplier CreateApplier(
+        Func<string?>? currentExePath = null,
+        Version? runningVersion = null) => new(
         _flagFilePath,
         currentExePath ?? (() => _currentExePath),
         startInfo => _started.Add(startInfo),
         path => _deletedLater.Add(path),
-        message => _log.Add(message));
+        message => _log.Add(message),
+        runningVersion is null ? null : () => runningVersion);
 
     private string OldExePath => _currentExePath + ".old";
 

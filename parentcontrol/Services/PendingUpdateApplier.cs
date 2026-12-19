@@ -29,13 +29,15 @@ public sealed class PendingUpdateApplier
     private readonly Action<ProcessStartInfo> _startProcess;
     private readonly Action<string> _deleteFileLater;
     private readonly Action<string> _log;
+    private readonly Func<Version> _currentVersion;
 
     public PendingUpdateApplier(
         string? flagFilePath = null,
         Func<string?>? currentExecutablePathProvider = null,
         Action<ProcessStartInfo>? startProcess = null,
         Action<string>? deleteFileLater = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        Func<Version>? currentVersion = null)
     {
         _flagFilePath = flagFilePath ?? UpdateService.UpdateFlagFilePath;
         _currentExecutablePathProvider = currentExecutablePathProvider
@@ -43,6 +45,7 @@ public sealed class PendingUpdateApplier
         _startProcess = startProcess ?? (startInfo => Process.Start(startInfo));
         _deleteFileLater = deleteFileLater ?? (path => DeleteFileLater(path));
         _log = log ?? (_ => { });
+        _currentVersion = currentVersion ?? (() => UpdateService.CurrentVersion);
     }
 
     public PendingUpdateApplyResult TryApply(out string detail)
@@ -65,12 +68,17 @@ public sealed class PendingUpdateApplier
             }
 
             // 版本不比当前新：说明早已装好，或者是不该装的包。绝不降级。
+            var runningVersion = _currentVersion();
             if (Version.TryParse(pending.Version, out var targetVersion) &&
-                targetVersion <= UpdateService.CurrentVersion)
+                targetVersion <= runningVersion)
             {
-                detail = $"目标版本 {pending.Version} 不比当前的 {UpdateService.CurrentVersionString} 新";
+                // 更新器装好新版本后故意把标记和更新包留到这里：新版本第一次启动时走到这一步，
+                // 由它自己清掉。在它清掉之前标记一直在，守护服务看到标记就知道“正在更新”，不会去动文件。
+                detail = targetVersion == runningVersion
+                    ? $"版本 {pending.Version} 已经装好，清理更新标记和更新包"
+                    : $"目标版本 {pending.Version} 不比当前的 {runningVersion.ToString(3)} 新";
                 DiscardPendingUpdate(pending);
-                _log($"未安装更新：{detail}");
+                _log(detail);
                 return PendingUpdateApplyResult.AlreadyApplied;
             }
 
@@ -121,9 +129,10 @@ public sealed class PendingUpdateApplier
                 return PendingUpdateApplyResult.Failed;
             }
 
-            TryDeleteFile(_flagFilePath);
-            TryDeleteFile(pending.FilePath);
-
+            // 更新标记和更新包都不在这里删：守护服务（SysMonitorPct）靠这个标记分辨“正在更新”和
+            // “程序文件被人改名/删除”。之前在这里就删掉，守护服务收到文件改名的通知时标记已经不在，
+            // 就当成破坏，用它备份的旧版本把刚装好的新版本盖回去，再把旧版本启动起来。
+            // 现在留给新版本在它自己启动时清掉（上面“版本已经装好”那一步）。
             _startProcess(new ProcessStartInfo
             {
                 FileName = currentExePath,
