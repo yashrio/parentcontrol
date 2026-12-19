@@ -100,7 +100,7 @@ public class CommandHandler : IDisposable
                     break;
                 case RemoteActionType.QueryUsageHistory:
                     _logger.LogInformation("Handling QueryUsageHistory command");
-                    await HandleQueryUsageHistoryAsync(commandMessage.DeviceId, commandMessage.Data);
+                    await HandleQueryUsageHistoryAsync(commandMessage.DeviceId, commandMessage.Data, requestId);
                     return; // 单独发送响应
                 case RemoteActionType.LaunchApp:
                     await HandleLaunchAppAsync(commandMessage, replyTo, requestId);
@@ -193,13 +193,15 @@ public class CommandHandler : IDisposable
     /// <summary>
     /// 处理查询历史使用记录请求
     /// </summary>
-    private async Task HandleQueryUsageHistoryAsync(string deviceId, object? data)
+    private async Task HandleQueryUsageHistoryAsync(string deviceId, object? data, string? requestId = null)
     {
+        // 声明放在 try 外面：catch 里组装错误应答时也要用
+        DateOnly targetDate = DateOnly.FromDateTime(DateTime.Today);
+        string requesterDeviceId = deviceId; // 默认使用 PC 的 deviceId（兼容旧版本）
+        string? echoRequestId = requestId;
+
         try
         {
-            DateOnly targetDate = DateOnly.FromDateTime(DateTime.Today);
-            string requesterDeviceId = deviceId; // 默认使用 PC 的 deviceId（兼容旧版本）
-
             _logger.LogInformation($"=== HandleQueryUsageHistoryAsync ===");
             _logger.LogInformation($"Original deviceId parameter: {deviceId}");
             _logger.LogInformation($"Data type: {data?.GetType().FullName ?? "null"}");
@@ -287,6 +289,7 @@ public class CommandHandler : IDisposable
             {
                 Type = MessageType.QueryHistory,
                 DeviceId = requesterDeviceId,
+                RequestId = requestId,
                 Success = protocolUsageData != null,
                 Date = targetDate,
                 UsageData = protocolUsageData,
@@ -307,7 +310,8 @@ public class CommandHandler : IDisposable
             var errorResponse = new QueryHistoryResponse
             {
                 Type = MessageType.QueryHistory,
-                DeviceId = deviceId,
+                DeviceId = requesterDeviceId,
+                RequestId = echoRequestId,
                 Success = false,
                 ErrorMessage = ex.Message
             };

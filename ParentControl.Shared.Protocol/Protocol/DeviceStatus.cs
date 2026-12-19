@@ -293,6 +293,11 @@ public class QueryHistoryResponse : Message
     public string ErrorMessage { get; set; } = string.Empty;
     public DateOnly Date { get; set; }
     public DailyUsageRecord? UsageData { get; set; }
+
+    /// <summary>
+    /// 请求编号：请求方按它等待这条应答，必须原样带回
+    /// </summary>
+    public string? RequestId { get; set; }
 }
 
 /// <summary>
@@ -352,4 +357,25 @@ public class AppUsageSession
     public DateTime StartTime { get; set; }
     public DateTime? EndTime { get; set; }
     public int DurationSeconds { get; set; }
+
+    /// <summary>
+    /// 这段时间里窗口标题的变化（干什么的痕迹），按时间正序
+    /// </summary>
+    public List<AppUsageTitle>? Titles { get; set; }
+}
+
+/// <summary>
+/// 时段里的一次窗口标题变化
+/// </summary>
+public class AppUsageTitle
+{
+    /// <summary>
+    /// 从这个时间起显示了该标题
+    /// </summary>
+    public DateTime Time { get; set; }
+
+    /// <summary>
+    /// 窗口标题（浏览器里就是页面标题）
+    /// </summary>
+    public string Title { get; set; } = string.Empty;
 }

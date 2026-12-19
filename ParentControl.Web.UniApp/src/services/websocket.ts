@@ -467,16 +467,10 @@ class WebSocketService {
     return this.send(command)
   }
 
-  // 查询指定日期的使用历史
+  // 查询指定日期的使用历史（带请求编号的通用指令：电脑端应答会原样带回编号）
   sendQueryUsageHistory(targetDeviceId: string, date: string): boolean {
     console.log(`Querying usage history for device: ${targetDeviceId}, date: ${date}`)
-    const command: CommandMessage = {
-      type: MessageType.Command,
-      deviceId: targetDeviceId,
-      action: 3, // QueryUsageHistory
-      data: { date, requesterDeviceId: this.deviceId },
-    }
-    return this.send(command)
+    return this.sendCommand(targetDeviceId, 3, this.withRequestContext({ date }))
   }
 
   // 发送通用命令

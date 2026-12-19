@@ -386,12 +386,51 @@ svg {
     padding: 0 10px;
   }
 
+  // 展开时段明细的箭头
+  .usage-row__toggle {
+    @apply ml-1 h-8 w-8;
+  }
+
+  // 时段明细：横跨整行，垫一层浅底
+  .usage-row__detail {
+    @apply rounded-lg bg-gray-50 p-3;
+    grid-column: 1 / -1;
+  }
+
+  .session-list {
+    @apply grid gap-1;
+  }
+
+  .session-list__item {
+    @apply flex flex-col gap-1;
+    font-size: var(--t-small);
+    line-height: 1.6;
+  }
+
+  .session-list__head {
+    @apply flex items-center justify-between gap-3;
+  }
+
+  // 这段时间里窗口标题的变化：干什么的痕迹
+  .session-list__titles {
+    @apply flex flex-col gap-0.5 border-l-2 border-line pl-3;
+  }
+
+  .session-list__title {
+    @apply flex min-w-0 items-baseline gap-3;
+  }
+
+  .session-list__title-text {
+    @apply min-w-0 truncate;
+    color: var(--ink);
+  }
+
   // 电脑上：图标和程序名 | 条形图 | 用时 | 后台 | 状态
   @media (min-width: 1024px) {
     .usage-list__head {
       display: grid;
       @apply gap-4 border-b border-line px-5 py-2.5;
-      grid-template-columns: minmax(0, 2.4fr) minmax(0, 2fr) 96px 96px 84px;
+      grid-template-columns: minmax(0, 2.4fr) minmax(0, 2fr) 96px 96px 116px;
       font-size: var(--t-label);
       font-weight: 500;
       color: var(--muted);
@@ -419,7 +458,7 @@ svg {
 
     .usage-row {
       @apply gap-4 gap-y-0 px-5 py-2.5;
-      grid-template-columns: minmax(0, 2.4fr) minmax(0, 2fr) 96px 96px 84px;
+      grid-template-columns: minmax(0, 2.4fr) minmax(0, 2fr) 96px 96px 116px;
       grid-template-areas: none;
       grid-template-rows: auto;
 
@@ -428,6 +467,12 @@ svg {
         grid-column: 1;
         grid-row: 1;
         justify-self: start;
+      }
+
+      // 时段明细横跨整行（在第二行）
+      .usage-row__detail {
+        grid-column: 1 / -1;
+        grid-row: 3;
       }
     }
 

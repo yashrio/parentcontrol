@@ -66,7 +66,8 @@ public class AppTrackerService : IDisposable
             {
                 var trackedApp = new TrackedApp(
                     app,
-                    UsageMath.GetUsageKey(app.ProcessName, app.ExecutablePath));
+                    UsageMath.GetUsageKey(app.ProcessName, app.ExecutablePath),
+                    app.AppName);
                 SwitchForegroundApp(trackedApp, DateTime.UtcNow);
             }
             else
@@ -181,6 +182,14 @@ public class AppTrackerService : IDisposable
         }
         else if (current is not null)
         {
+            // 同一个程序：窗口标题变了（浏览器换页面、换文档、换联系人）也记一条痕迹
+            if (_hasOpenSession &&
+                !string.IsNullOrWhiteSpace(current.WindowTitle) &&
+                !string.Equals(current.WindowTitle, _currentApp?.WindowTitle, StringComparison.Ordinal))
+            {
+                RecordTitle(current, current.WindowTitle, nowUtc.ToLocalTime());
+            }
+
             _currentApp = current;
             CloseCurrentSegment(nowUtc, closeSession: false);
         }
@@ -265,6 +274,45 @@ public class AppTrackerService : IDisposable
         var usage = GetUsageItem(app, startUtc);
         usage.Sessions.Add(new AppUsageSession { StartTime = startUtc.ToLocalTime() });
         _hasOpenSession = true;
+
+        // 新时段的第一条：一开始显示的窗口标题
+        if (!string.IsNullOrWhiteSpace(app.WindowTitle))
+        {
+            RecordTitle(app, app.WindowTitle, startUtc.ToLocalTime());
+        }
+    }
+
+    /// <summary>
+    /// 在当前时段里记一条窗口标题变化。一个时段最多 MaxTitlesPerSession 条（超出后丢弃新的，保住最早的），
+    /// 单条截断到 MaxTitleLength，防止标题把数据文件撑爆。
+    /// </summary>
+    private void RecordTitle(TrackedApp app, string title, DateTime localTime)
+    {
+        var usage = GetUsageItem(app, localTime.ToUniversalTime());
+        var session = usage.Sessions.LastOrDefault(item => item.EndTime is null);
+        if (session is null)
+        {
+            return;
+        }
+
+        if (session.Titles.Count > 0 &&
+            string.Equals(session.Titles[^1].Title, title, StringComparison.Ordinal))
+        {
+            return; // 标题没变，不重复记
+        }
+
+        if (session.Titles.Count >= AppUsageSession.MaxTitlesPerSession)
+        {
+            return;
+        }
+
+        session.Titles.Add(new AppUsageTitle
+        {
+            Time = localTime,
+            Title = title.Length > AppUsageSession.MaxTitleLength
+                ? title[..AppUsageSession.MaxTitleLength]
+                : title,
+        });
     }
 
     private void EndSession(TrackedApp app, DateTime endUtc)
@@ -383,7 +431,7 @@ public class AppTrackerService : IDisposable
             return null;
         }
 
-        return new TrackedApp(app, UsageMath.GetUsageKey(app.ProcessName, app.ExecutablePath));
+        return new TrackedApp(app, UsageMath.GetUsageKey(app.ProcessName, app.ExecutablePath), app.AppName);
     }
 
     private AppInfo? GetAppFromWindow(IntPtr hwnd) => GetAppFromWindowInternal(hwnd);
@@ -510,7 +558,7 @@ public class AppTrackerService : IDisposable
         _foregroundEventHook.Dispose();
     }
 
-    private sealed record TrackedApp(AppInfo Info, string UsageKey);
+    private sealed record TrackedApp(AppInfo Info, string UsageKey, string WindowTitle);
 
     private sealed class AppInfo
     {

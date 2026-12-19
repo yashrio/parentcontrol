@@ -105,7 +105,7 @@ export interface DeviceStatus {
   allowedTimeSlots?: TimeSlot[]
   blockedApps?: BlockedAppInfo[]
   appUsages?: AppUsageInfo[]
-  version?: string  // 设备当前版本号
+  version?: string // 设备当前版本号
   // 场景模板
   scenarioTemplates?: ScenarioTemplateInfo[]
   activeScenarioId?: string
@@ -202,6 +202,14 @@ export interface AppUsageSession {
   startTime: string
   endTime?: string
   durationSeconds: number
+  /** 这段时间里窗口标题的变化（干什么的痕迹），按时间正序；服务端转发的字段是首字母大写 */
+  titles?: AppUsageTitle[]
+}
+
+// 时段里的一次窗口标题变化
+export interface AppUsageTitle {
+  time: string
+  title: string
 }
 
 // 应用使用项（详细）
@@ -274,15 +282,15 @@ export interface AwaitingFailure {
 
 // 时间段
 export interface TimeSlot {
-  startTime: string  // HH:mm format
-  endTime: string    // HH:mm format
-  daysOfWeek: number[]  // 0=Sunday, 1=Monday, etc.
+  startTime: string // HH:mm format
+  endTime: string // HH:mm format
+  daysOfWeek: number[] // 0=Sunday, 1=Monday, etc.
   description: string
 }
 
 // 定时关机时间
 export interface ScheduledShutdownTime {
-  time: string        // HH:mm
+  time: string // HH:mm
   daysOfWeek: number[] // 0=Sunday, 6=Saturday
   isEnabled: boolean
   description: string

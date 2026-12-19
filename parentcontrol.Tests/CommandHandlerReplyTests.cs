@@ -106,4 +106,28 @@ public class CommandHandlerReplyTests
         Assert.False(refusal.Success);
         Assert.Equal("web-1", refusal.DeviceId);
     }
+
+    [Fact]
+    public async Task Usage_History_Reply_Echoes_The_Request_Id_To_The_Requester()
+    {
+        // 使用统计展开时段明细时，网页按请求编号等待应答：编号必须原样带回来
+        var client = new RecordingClient();
+        var handler = new CommandHandler(
+            client, null, null, null, null,
+            NullLogger<CommandHandler>.Instance);
+
+        var method = typeof(CommandHandler).GetMethod("HandleQueryUsageHistoryAsync", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("HandleQueryUsageHistoryAsync not found");
+        await (Task)method.Invoke(handler, new object?[]
+        {
+            "BOOKROOM-PC",
+            new { date = "2026-12-12", requesterDeviceId = "web-1", requestId = "req-9" },
+            "req-9",
+        })!;
+
+        var reply = Assert.IsType<QueryHistoryResponse>(Assert.Single(client.Sent));
+        Assert.Equal(MessageType.QueryHistory, reply.Type);
+        Assert.Equal("web-1", reply.DeviceId);
+        Assert.Equal("req-9", reply.RequestId);
+    }
 }
